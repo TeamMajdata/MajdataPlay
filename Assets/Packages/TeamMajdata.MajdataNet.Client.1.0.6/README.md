@@ -1,6 +1,6 @@
 # MajdataNet.Client
 
-A standalone .NET Standard 2.1 client for all 128 current MajdataNET HTTP operations. It exposes the original 31 operations used by MajdataPlay and 97 more. The SDK uses `HttpClient`, `CancellationToken` and System.Text.Json source generation in metadata mode. It has no Unity or backend project references.
+A standalone .NET Standard 2.1 client for all 129 current MajdataNET HTTP operations. It exposes the original 31 operations used by MajdataPlay and 98 more. The SDK uses `HttpClient`, `CancellationToken` and System.Text.Json source generation in metadata mode. It has no Unity or backend project references.
 
 ## Getting started
 
@@ -89,13 +89,72 @@ if (result.TryGetValue(out var collection))
 
 For both score submission methods, set the `User-Agent` header on the supplied `HttpClient`. The service ignores `userAgent` in the JSON body. `RecentPlay.UserAgent` identifies the client used for that play. `AccountScore.UserAgent` (including entries in `PlayerRating.Best`) and `LeaderboardEntry.UserAgent` refer to the last play that set or improved any personal best, which may predate `Timestamp`. All three properties accept a missing or null `userAgent` and return `null` in either case.
 
-`AccountScore` and `LeaderboardEntry` expose the stable best-score `Id` and an ordered `Modifications` log. Each entry identifies the source play and contains a bitwise `ScoreModificationType` value describing the fields it established or improved. `RecentPlay` exposes the individual play as both `Id` and `PlayRecordId`. These identifiers and logs default to empty values when an older server omits them.
+`AccountScore` and `LeaderboardEntry` expose the stable best-score `Id` and an ordered `Modifications` log. Each entry identifies the source play and contains a bitwise `ScoreModificationType` value describing the fields it established or improved. `RecentPlay.Id` identifies one individual play. These identifiers and logs default to empty values when an older server omits them.
+
+`ScoreRequest` and `LegacyScoreRequest` accept optional `Detail` and `JudgeStyle` independently. Leave either property null to omit it. The SDK sends `judge_style` as a number matching MajdataPlay's setting. `Default` sends 0, `Maji` 1, `Gachi` 2 and `Gori` 3. `Scores.GetDetailsAsync` returns these fields for the individual play when reported. Both are null for best scores and older responses.
+
+`JudgeDetail` groups counts under `Tap`, `Hold` (including TOUCH HOLD), `Slide`, `Break` and `Touch`. Each `JudgeInfo` starts with 15 zero counts. `Perfect` counts critical perfects. `Miss` and `TooFast` are separate. JSON keys use camel case, for example `detail.tap.lateGreat3rd`. The SDK rejects negative counts, null groups and unknown styles before sending.
+
+```csharp
+var score = new ScoreRequest
+{
+    ChartId = chartId,
+    Acc = new Accuracy { Dx = 100.8, Classic = 100.8 },
+    DxScore = 1132,
+    ComboState = ComboState.FC,
+    JudgeStyle = JudgeStyle.Gachi,
+    Detail = new JudgeDetail
+    {
+        Tap = new JudgeInfo { Perfect = 247, LateGood = 2, FastGreat = 1 },
+        Hold = new JudgeInfo { Perfect = 40 },
+        Slide = new JudgeInfo { Perfect = 30 },
+        Break = new JudgeInfo { Perfect = 30 },
+        Touch = new JudgeInfo { Perfect = 30 }
+    }
+};
+var submission = await client.Scores.SubmitWithResultAsync(levelHash, score, cancellationToken);
+if (submission.TryGetValue(out var ids))
+{
+    var lookup = await client.Scores.GetDetailsAsync(ids.PlayRecordId, cancellationToken);
+    if (lookup.TryGetValue(out var play) && play.Detail is { } detail)
+    {
+        Console.WriteLine(detail.Tap.LateGood);
+    }
+}
+```
 
 Both submission request types accept optional `Records` in play order. A `GameIORecord` contains a 7-bit `Version`, an 8-bit `InputId`, a one-bit `State` and a signed 32-bit `TimestampMs` in milliseconds relative to the play. Set `Records` to `null` to omit the field or to an empty array to send an empty recording. Each play accepts at most 174,762 events. The SDK rejects an oversized array or an event with invalid version or state before sending the request. Convert a `TimeSpan` with `checked((int)time.TotalMilliseconds)` because timestamps are limited to the signed 32-bit range.
 
-`Scores.SubmitWithResultAsync` returns a `ScoreSubmissionResult` with the stable best-score `Id` and the individual `PlayRecordId`. The existing `SubmitAsync` keeps its no-value signature and discards those identifiers. The compatibility `SubmitLegacyAsync` still returns an empty response.
+`Scores.SubmitWithResultAsync` returns a `ScoreSubmissionResult` with the stable best-score `Id` and the individual `PlayRecordId`. The JSON field `play_record_id` maps to `PlayRecordId` on `ScoreSubmissionResult`, `ScoreModification` and `PlayRecord`. The existing `SubmitAsync` keeps its no-value signature and discards those identifiers. The compatibility `SubmitLegacyAsync` still returns an empty response.
 
-`Scores.GetDetailsAsync` reads a best score or an individual play by its 24-character hexadecimal document identifier. Use the identifiers exposed by score lists, recent plays or a result-returning submission. A best-score response includes `Modifications` and leaves `PlayRecordId` null. An individual-play response sets `PlayRecordId` and leaves `Modifications` null. The lookup still works after the chart is deleted and never returns the raw IO recording.
+`Scores.GetDetailsAsync` reads a best score or an individual play by its 24-character hexadecimal document identifier. Use the identifiers exposed by score lists, recent plays or a result-returning submission. A best score has a `Modifications` array, which can be empty. An individual play uses its own `Id` and leaves `Modifications` null. The lookup still works after the chart is deleted and never returns the raw IO recording.
+
+**Migrating from 1.0.3** — Replace `RecentPlay.PlayRecordId` with `RecentPlay.Id` and use `ScoreDetails.Id` for an individual play. To distinguish a best score from a play, check whether `ScoreDetails.Modifications` is non-null. `ScoreSubmissionResult.PlayRecordId` and `ScoreModification.PlayRecordId` continue to identify the individual play.
+
+`Scores.GetRecordAsync` takes an individual score ID and returns a `PlayRecord` with the matching `PlayRecordId` and ordered `Records`. Pass a recent play's `Id`, a submission's `PlayRecordId` or the `PlayRecordId` of a chosen best-score modification. A best-score ID or a play without a recording returns HTTP 404. The SDK makes one read and never selects another play.
+
+Check `RecentPlay.HasRecord` or `ScoreModification.HasRecord` before offering a replay. Both default to false when an older server omits the flag. `ScoreDetails.HasRecord` is nullable. It is true or false for a current individual play and null for a best score or an older response without the flag. Availability is checked at query time, so handle a later 404 even when the flag was true.
+
+```csharp
+var result = await client.Scores.GetDetailsAsync(bestScoreId, cancellationToken);
+if (result.TryGetValue(out var best) && best.Modifications is { } changes)
+{
+    foreach (var change in changes)
+    {
+        if (change.HasRecord)
+        {
+            var replay = await client.Scores.GetRecordAsync(change.PlayRecordId, cancellationToken);
+            if (replay.TryGetValue(out var play))
+            {
+                Console.WriteLine(play.Records.Length);
+            }
+            break;
+        }
+    }
+}
+```
+
+`PlayRecord.RecordSize` describes the stored bytes per event. Current events (6) have a signed 32-bit `TimestampMs`. Legacy events (11) preserve the signed 64-bit `TimestampTicks` and full-byte version and state. The other timestamp is null. The SDK checks `X-Record-Size` when present and infers the format from the events if the header is missing. Six-byte recordings made before the switch to milliseconds have no unit marker. The service returns their original numbers as `timestampMs`.
 
 `Statistics.GetRatingAsync` reads the detailed score objects in `Best`, including `ChartLevel`, `Acc` and `ChartInfo`. `Charts.GetRadarAsync` preserves the feature order and nullable feature values. Period rankings use an inclusive time range. The period and multi-chart summary POST requests are read-only.
 
@@ -130,7 +189,7 @@ For uploads, create an `UploadFile` with a wire filename, readable stream and op
 
 ## Operation map
 
-Each row below represents one HTTP verb and route template, relative to the configured API root. Overloads share a row. Request and response models are in `MajdataNet.Client.Models`. This list follows the service’s 128 current endpoints, excluding seven deprecated aliases and fourteen retired operations.
+Each row below represents one HTTP verb and route template, relative to the configured API root. Overloads share a row. Request and response models are in `MajdataNet.Client.Models`. This list follows the service’s 129 current endpoints, excluding seven deprecated aliases and fourteen retired operations.
 
 ### Account, session and server
 
@@ -232,6 +291,7 @@ Each row below represents one HTTP verb and route template, relative to the conf
 | `GET maiscore/leaderboard/chart/by-id/{chartId}` | `Scores.GetLeaderboardAsync` |
 | `POST maiscore/level/{levelHash}` | `Scores.SubmitWithResultAsync`, `Scores.SubmitAsync` |
 | `GET maiscore/by-id/{scoreId}` | `Scores.GetDetailsAsync` |
+| `GET maiscore/{scoreId}/record` | `Scores.GetRecordAsync` |
 | `POST maichart/{chartId}/score` | `Scores.SubmitLegacyAsync` |
 | `GET maiscore/leaderboard/chart/by-level/{levelHash}` | `Scores.GetLevelLeaderboardAsync` |
 | `POST maiscore/leaderboard/period` | `Scores.GetPeriodLeaderboardAsync` |
@@ -302,18 +362,18 @@ Each row below represents one HTTP verb and route template, relative to the conf
 
 ## Publishing to NuGet.org
 
-[Publish to NuGet](https://github.com/TeamMajdata/MajdataNet.Client/blob/main/.github/workflows/publish-nuget.yml) runs when a new tag is pushed to GitHub. It accepts `v1.0.3`, `1.0.3` and prereleases such as `v1.1.0-rc.1`. The tag supplies the build and package version after removing an optional lowercase `v`. Use three numeric components without leading zeros and omit build metadata. Invalid tags fail before publishing. Branch pushes, moved tags and deleted tags do not publish.
+[Publish to NuGet](https://github.com/TeamMajdata/MajdataNet.Client/blob/main/.github/workflows/publish-nuget.yml) runs when a new tag is pushed to GitHub. It accepts `v1.0.6`, `1.0.6` and prereleases such as `v1.1.0-rc.1`. The tag supplies the build and package version after removing an optional lowercase `v`. Use three numeric components without leading zeros and omit build metadata. Invalid tags fail before publishing. Branch pushes, moved tags and deleted tags do not publish.
 
 Configure one of the following in the repository or its `nuget` GitHub Actions environment. Limit publishing to `TeamMajdata.MajdataNet.Client` and allow new packages for the first release.
 
 - **[NuGet Trusted Publishing](https://learn.microsoft.com/en-us/nuget/nuget-org/trusted-publishing)** (recommended). Set the GitHub Actions variable `NUGET_USER` to the NuGet.org profile name. On NuGet.org, create a GitHub policy for owner `TeamMajdata`, repository `MajdataNet.Client`, workflow file `publish-nuget.yml` and environment `nuget`.
 - **NuGet API key**. Leave `NUGET_USER` unset and store the scoped key in the GitHub Actions secret `NUGET_API_KEY`.
 
-Restrict who can create release tags and deploy to the `nuget` environment. Once the release commit contains the workflow, tag it with the next unpublished version and push that tag. For example, to release `1.0.3` use the following commands.
+Restrict who can create release tags and deploy to the `nuget` environment. Once the release commit contains the workflow, tag it with the next unpublished version and push that tag. For example, to release `1.0.6` use the following commands.
 
 ```sh
-git tag v1.0.3
-git push origin refs/tags/v1.0.3
+git tag v1.0.6
+git push origin refs/tags/v1.0.6
 ```
 
 The build job runs the Release tests before packing the SDK. The publish job downloads that exact package from the workflow run. A retry skips an existing NuGet version. Use a new version tag to publish different contents.
@@ -328,7 +388,7 @@ dotnet build src/MajdataNet.Client/MajdataNet.Client.csproj -c Release -p:CopyLo
 
 Use a single copy of each compatible runtime assembly in the player. The SDK references System.Text.Json 10.0.16. Its .NET Standard dependency set includes System.Text.Encodings.Web, System.IO.Pipelines, Microsoft.Bcl.AsyncInterfaces and System.Runtime.CompilerServices.Unsafe. MajdataPlay already supplies Unsafe 6.1.2. Keep analyzers, .NET build output and test assemblies out of Unity's runtime plugin directory.
 
-The isolated macOS checks use Unity 6000.3.17f1, .NET Framework compatibility and synthetic HTTP responses with reflection defaults disabled. The test player uses the `net462` asset from System.Runtime.CompilerServices.Unsafe 6.1.2 alongside the other .NET Standard runtime DLLs. They exercised the 127 requests available when those checks were run in the Editor and in Mono Low, Mono Medium and IL2CPP High players. The score lookup added for 128 current operations has not yet been covered by a Unity run.
+The isolated macOS checks use Unity 6000.3.17f1, .NET Framework compatibility and synthetic HTTP responses with reflection defaults disabled. The test player uses the `net462` asset from System.Runtime.CompilerServices.Unsafe 6.1.2 alongside the other .NET Standard runtime DLLs. They exercised the 127 requests available when those checks were run in the Editor and in Mono Low, Mono Medium and IL2CPP High players. Those checks predate score lookup and replay retrieval.
 
 With default Mono High stripping, the player raised `FieldAccessException` on `JsonTypeInfo._createObject` in System.Text.Json. Preserving the assembly via `link.xml` alone did not fix this. On the same Unity version, setting the following environment variable **for the Mono High build process only** let all 127 operations pass.
 

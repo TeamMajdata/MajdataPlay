@@ -2047,6 +2047,26 @@
             Defines the source generated JSON serialization contract metadata for a given type.
             </summary>
         </member>
+        <member name="P:MajdataNet.Client.Internal.ProtocolJsonContext.JudgeDetail">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:MajdataNet.Client.Internal.ProtocolJsonContext.JudgeInfo">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:MajdataNet.Client.Internal.ProtocolJsonContext.JudgeStyle">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:MajdataNet.Client.Internal.ProtocolJsonContext.NullableJudgeStyle">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
         <member name="P:MajdataNet.Client.Internal.ProtocolJsonContext.LeaderboardEntry">
             <summary>
             Defines the source generated JSON serialization contract metadata for a given type.
@@ -2162,12 +2182,27 @@
             Defines the source generated JSON serialization contract metadata for a given type.
             </summary>
         </member>
+        <member name="P:MajdataNet.Client.Internal.ProtocolJsonContext.PlayRecord">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
         <member name="P:MajdataNet.Client.Internal.ProtocolJsonContext.RecentPlay">
             <summary>
             Defines the source generated JSON serialization contract metadata for a given type.
             </summary>
         </member>
         <member name="P:MajdataNet.Client.Internal.ProtocolJsonContext.RecentPlays">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:MajdataNet.Client.Internal.ProtocolJsonContext.ReplayEvent">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:MajdataNet.Client.Internal.ProtocolJsonContext.ReplayEventArray">
             <summary>
             Defines the source generated JSON serialization contract metadata for a given type.
             </summary>
@@ -2343,6 +2378,11 @@
             </summary>
         </member>
         <member name="P:MajdataNet.Client.Internal.ProtocolJsonContext.Int64">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:MajdataNet.Client.Internal.ProtocolJsonContext.NullableInt64">
             <summary>
             Defines the source generated JSON serialization contract metadata for a given type.
             </summary>
@@ -3620,6 +3660,87 @@
         <member name="P:MajdataNet.Client.Models.InvitationReceipt.EventId">
             <summary>Gets or sets the unique invitation event identifier.</summary>
         </member>
+        <member name="T:MajdataNet.Client.Models.JudgeDetail">
+            <summary>Groups a play's judgment counts by note type. Each group starts with zero counts.</summary>
+        </member>
+        <member name="P:MajdataNet.Client.Models.JudgeDetail.Tap">
+            <summary>Gets or sets the judgments for TAP notes.</summary>
+        </member>
+        <member name="P:MajdataNet.Client.Models.JudgeDetail.Hold">
+            <summary>Gets or sets the judgments for HOLD notes, including TOUCH HOLD.</summary>
+        </member>
+        <member name="P:MajdataNet.Client.Models.JudgeDetail.Slide">
+            <summary>Gets or sets the judgments for SLIDE notes.</summary>
+        </member>
+        <member name="P:MajdataNet.Client.Models.JudgeDetail.Break">
+            <summary>Gets or sets the judgments for BREAK notes.</summary>
+        </member>
+        <member name="P:MajdataNet.Client.Models.JudgeDetail.Touch">
+            <summary>Gets or sets the judgments for TOUCH notes.</summary>
+        </member>
+        <member name="T:MajdataNet.Client.Models.JudgeInfo">
+            <summary>Counts the fifteen judgment grades for one note type. All counts must be nonnegative.</summary>
+        </member>
+        <member name="P:MajdataNet.Client.Models.JudgeInfo.Miss">
+            <summary>Gets or sets the number of misses, excluding TOO FAST.</summary>
+        </member>
+        <member name="P:MajdataNet.Client.Models.JudgeInfo.LateGood">
+            <summary>Gets or sets the number of late GOOD judgments.</summary>
+        </member>
+        <member name="P:MajdataNet.Client.Models.JudgeInfo.LateGreat3rd">
+            <summary>Gets or sets the number of late GREAT (3rd) judgments.</summary>
+        </member>
+        <member name="P:MajdataNet.Client.Models.JudgeInfo.LateGreat2nd">
+            <summary>Gets or sets the number of late GREAT (2nd) judgments.</summary>
+        </member>
+        <member name="P:MajdataNet.Client.Models.JudgeInfo.LateGreat">
+            <summary>Gets or sets the number of late GREAT judgments.</summary>
+        </member>
+        <member name="P:MajdataNet.Client.Models.JudgeInfo.LatePerfect3rd">
+            <summary>Gets or sets the number of late PERFECT (3rd) judgments.</summary>
+        </member>
+        <member name="P:MajdataNet.Client.Models.JudgeInfo.LatePerfect2nd">
+            <summary>Gets or sets the number of late PERFECT (2nd) judgments.</summary>
+        </member>
+        <member name="P:MajdataNet.Client.Models.JudgeInfo.Perfect">
+            <summary>Gets or sets the number of critical PERFECT judgments.</summary>
+        </member>
+        <member name="P:MajdataNet.Client.Models.JudgeInfo.FastPerfect2nd">
+            <summary>Gets or sets the number of fast PERFECT (2nd) judgments.</summary>
+        </member>
+        <member name="P:MajdataNet.Client.Models.JudgeInfo.FastPerfect3rd">
+            <summary>Gets or sets the number of fast PERFECT (3rd) judgments.</summary>
+        </member>
+        <member name="P:MajdataNet.Client.Models.JudgeInfo.FastGreat">
+            <summary>Gets or sets the number of fast GREAT judgments.</summary>
+        </member>
+        <member name="P:MajdataNet.Client.Models.JudgeInfo.FastGreat2nd">
+            <summary>Gets or sets the number of fast GREAT (2nd) judgments.</summary>
+        </member>
+        <member name="P:MajdataNet.Client.Models.JudgeInfo.FastGreat3rd">
+            <summary>Gets or sets the number of fast GREAT (3rd) judgments.</summary>
+        </member>
+        <member name="P:MajdataNet.Client.Models.JudgeInfo.FastGood">
+            <summary>Gets or sets the number of fast GOOD judgments.</summary>
+        </member>
+        <member name="P:MajdataNet.Client.Models.JudgeInfo.TooFast">
+            <summary>Gets or sets the number of TOO FAST judgments, separate from misses.</summary>
+        </member>
+        <member name="T:MajdataNet.Client.Models.JudgeStyle">
+            <summary>Identifies the judgment windows used for one play, in MajdataPlay order.</summary>
+        </member>
+        <member name="F:MajdataNet.Client.Models.JudgeStyle.Default">
+            <summary>The standard judgment style (DEFAULT).</summary>
+        </member>
+        <member name="F:MajdataNet.Client.Models.JudgeStyle.Maji">
+            <summary>The MAJI judgment style.</summary>
+        </member>
+        <member name="F:MajdataNet.Client.Models.JudgeStyle.Gachi">
+            <summary>The GACHI judgment style.</summary>
+        </member>
+        <member name="F:MajdataNet.Client.Models.JudgeStyle.Gori">
+            <summary>The GORI judgment style.</summary>
+        </member>
         <member name="T:MajdataNet.Client.Models.LeaderboardEntry">
             <summary>Describes one player on a chart leaderboard.</summary>
         </member>
@@ -3700,6 +3821,12 @@
         </member>
         <member name="P:MajdataNet.Client.Models.LegacyScoreRequest.ComboState">
             <summary>Gets or sets the combo grade.</summary>
+        </member>
+        <member name="P:MajdataNet.Client.Models.LegacyScoreRequest.Detail">
+            <summary>Gets or sets the counts by note type and grade, or null to omit them.</summary>
+        </member>
+        <member name="P:MajdataNet.Client.Models.LegacyScoreRequest.JudgeStyle">
+            <summary>Gets or sets the judgment style, or null to omit it. The default style is sent as zero.</summary>
         </member>
         <member name="P:MajdataNet.Client.Models.LegacyScoreRequest.Records">
             <summary>Gets or sets optional input events in occurrence order, or null to omit the recording.</summary>
@@ -3938,6 +4065,19 @@
         <member name="P:MajdataNet.Client.Models.PlayHeatmap.Daily">
             <summary>Gets or sets the days with recorded plays in the requested window.</summary>
         </member>
+        <member name="T:MajdataNet.Client.Models.PlayRecord">
+            <summary>Contains the input recording of a single play.</summary>
+        </member>
+        <member name="P:MajdataNet.Client.Models.PlayRecord.PlayRecordId">
+            <summary>Gets or sets the individual score identifier used to request this recording (<c>play_record_id</c>).</summary>
+        </member>
+        <member name="P:MajdataNet.Client.Models.PlayRecord.Records">
+            <summary>Gets or sets the input events in their original submission order.</summary>
+        </member>
+        <member name="P:MajdataNet.Client.Models.PlayRecord.RecordSize">
+            <summary>Gets the packed bytes per event, 6 for milliseconds or 11 for legacy ticks.</summary>
+            <remarks>Inferred from the timestamps when a proxy omits the X-Record-Size header.</remarks>
+        </member>
         <member name="T:MajdataNet.Client.Models.ProfileUpdate">
             <summary>Contains the optional multipart fields to change in the current profile.</summary>
         </member>
@@ -3954,10 +4094,10 @@
             <summary>Describes a play in the recent history of a named account.</summary>
         </member>
         <member name="P:MajdataNet.Client.Models.RecentPlay.Id">
-            <summary>Gets or sets the play identifier, or an empty string from an older server.</summary>
+            <summary>Gets or sets the ID for score and replay lookup, or an empty string from an older server.</summary>
         </member>
-        <member name="P:MajdataNet.Client.Models.RecentPlay.PlayRecordId">
-            <summary>Gets or sets the individual play identifier, or an empty string from an older server.</summary>
+        <member name="P:MajdataNet.Client.Models.RecentPlay.HasRecord">
+            <summary>Gets or sets whether this play has a replay. Defaults to false on older servers.</summary>
         </member>
         <member name="P:MajdataNet.Client.Models.RecentPlay.ChartId">
             <summary>Gets or sets the chart identifier.</summary>
@@ -4028,11 +4168,29 @@
         <member name="P:MajdataNet.Client.Models.RegistrationRequest.TurnstileResponse">
             <summary>Gets or sets the verification response supplied by the host.</summary>
         </member>
+        <member name="T:MajdataNet.Client.Models.ReplayEvent">
+            <summary>Describes one recorded input with exactly one timestamp in its original unit.</summary>
+        </member>
+        <member name="P:MajdataNet.Client.Models.ReplayEvent.Version">
+            <summary>Gets or sets the format version, up to 127 for current events or 255 for legacy events.</summary>
+        </member>
+        <member name="P:MajdataNet.Client.Models.ReplayEvent.InputId">
+            <summary>Gets or sets the sensor number (0 through 127) or button number (128 through 255).</summary>
+        </member>
+        <member name="P:MajdataNet.Client.Models.ReplayEvent.State">
+            <summary>Gets or sets the input state, 0 or 1 for current events or a full byte for legacy events.</summary>
+        </member>
+        <member name="P:MajdataNet.Client.Models.ReplayEvent.TimestampMs">
+            <summary>Gets or sets the signed time in milliseconds for a six-byte event, otherwise null.</summary>
+        </member>
+        <member name="P:MajdataNet.Client.Models.ReplayEvent.TimestampTicks">
+            <summary>Gets or sets the signed time in 100-nanosecond ticks for an eleven-byte event, otherwise null.</summary>
+        </member>
         <member name="T:MajdataNet.Client.Models.ScoreDetails">
             <summary>Describes a best score or an individual play independently of the current chart catalog.</summary>
         </member>
         <member name="P:MajdataNet.Client.Models.ScoreDetails.Id">
-            <summary>Gets or sets the identifier of the requested score document.</summary>
+            <summary>Gets or sets the score ID. For an individual play, use this ID to request its replay.</summary>
         </member>
         <member name="P:MajdataNet.Client.Models.ScoreDetails.PlayerId">
             <summary>Gets or sets the identifier of the player.</summary>
@@ -4052,23 +4210,32 @@
         <member name="P:MajdataNet.Client.Models.ScoreDetails.ComboState">
             <summary>Gets or sets the recorded combo grade.</summary>
         </member>
+        <member name="P:MajdataNet.Client.Models.ScoreDetails.Detail">
+            <summary>Gets or sets the counts by note type and grade, or null for best scores or unreported counts.</summary>
+        </member>
+        <member name="P:MajdataNet.Client.Models.ScoreDetails.JudgeStyle">
+            <summary>Gets or sets the judgment style, or null for best scores or an unreported style.</summary>
+        </member>
         <member name="P:MajdataNet.Client.Models.ScoreDetails.Timestamp">
             <summary>Gets or sets the time of the play or the latest best-score submission.</summary>
         </member>
         <member name="P:MajdataNet.Client.Models.ScoreDetails.UserAgent">
             <summary>Gets or sets the User-Agent of the play or latest best-score improvement, if known.</summary>
         </member>
+        <member name="P:MajdataNet.Client.Models.ScoreDetails.HasRecord">
+            <summary>Gets or sets whether this play has a replay, or null for a best score or an older server.</summary>
+        </member>
         <member name="P:MajdataNet.Client.Models.ScoreDetails.Modifications">
             <summary>Gets or sets the ordered best-score changes, or null for an individual play.</summary>
-        </member>
-        <member name="P:MajdataNet.Client.Models.ScoreDetails.PlayRecordId">
-            <summary>Gets or sets the individual play identifier, or null for a best score.</summary>
         </member>
         <member name="T:MajdataNet.Client.Models.ScoreModification">
             <summary>Identifies a play that established or improved at least one field of a best score.</summary>
         </member>
         <member name="P:MajdataNet.Client.Models.ScoreModification.PlayRecordId">
-            <summary>Gets or sets the 24-character identifier of the source play.</summary>
+            <summary>Gets or sets the 24-character identifier of the source play (<c>play_record_id</c>).</summary>
+        </member>
+        <member name="P:MajdataNet.Client.Models.ScoreModification.HasRecord">
+            <summary>Gets or sets whether this play has a replay. Defaults to false on older servers.</summary>
         </member>
         <member name="P:MajdataNet.Client.Models.ScoreModification.Type">
             <summary>Gets or sets the best-score fields established or improved by the play.</summary>
@@ -4133,6 +4300,12 @@
         <member name="P:MajdataNet.Client.Models.ScoreRequest.ComboState">
             <summary>Gets or sets the combo grade.</summary>
         </member>
+        <member name="P:MajdataNet.Client.Models.ScoreRequest.Detail">
+            <summary>Gets or sets the counts by note type and grade, or null to omit them.</summary>
+        </member>
+        <member name="P:MajdataNet.Client.Models.ScoreRequest.JudgeStyle">
+            <summary>Gets or sets the judgment style, or null to omit it. The default style is sent as zero.</summary>
+        </member>
         <member name="P:MajdataNet.Client.Models.ScoreRequest.Records">
             <summary>Gets or sets optional input events in occurrence order, or null to omit the recording.</summary>
         </member>
@@ -4143,7 +4316,7 @@
             <summary>Gets or sets the stable identifier of the player's best score for the level.</summary>
         </member>
         <member name="P:MajdataNet.Client.Models.ScoreSubmissionResult.PlayRecordId">
-            <summary>Gets or sets the identifier of this individual play.</summary>
+            <summary>Gets or sets the identifier of this individual play (<c>play_record_id</c>).</summary>
         </member>
         <member name="T:MajdataNet.Client.Models.ScoreTotals">
             <summary>A page of player totals ordered by cumulative DX accuracy.</summary>
@@ -4491,7 +4664,7 @@
             <summary>Closes the response and its content stream.</summary>
         </member>
         <member name="T:MajdataNet.Client.ScoresApi">
-            <summary>Reads leaderboards and submits a score once using an explicitly selected protocol.</summary>
+            <summary>Reads scores, leaderboards and replays, and submits plays using the selected protocol.</summary>
         </member>
         <member name="F:MajdataNet.Client.ScoresApi._transport">
             <summary>The sender for this group of endpoints.</summary>
@@ -4531,10 +4704,18 @@
             <exception cref="T:System.ArgumentException">The score identifier is not 24 hexadecimal characters.</exception>
             <exception cref="T:System.OperationCanceledException">The caller canceled the operation.</exception>
         </member>
+        <member name="M:MajdataNet.Client.ScoresApi.GetRecordAsync(System.String,System.Threading.CancellationToken)">
+            <summary>Reads the recorded inputs for one individual play.</summary>
+            <param name="scoreId">The 24-character hexadecimal play ID, for example <see cref="P:MajdataNet.Client.Models.ScoreModification.PlayRecordId"/>.</param>
+            <param name="cancellationToken">Cancels the request.</param>
+            <returns>The replay in submission order. A best-score ID or a play without a recording returns HTTP 404.</returns>
+            <exception cref="T:System.ArgumentException">The score identifier is not 24 hexadecimal characters.</exception>
+            <exception cref="T:System.OperationCanceledException">The caller canceled the operation.</exception>
+        </member>
         <member name="M:MajdataNet.Client.ScoresApi.SubmitAsync(System.String,MajdataNet.Client.Models.ScoreRequest,System.Threading.CancellationToken)">
             <summary>Submits a play by level hash without returning the server-assigned identifiers.</summary>
             <param name="levelHash">The played level's 64 lowercase hexadecimal characters.</param>
-            <param name="score">The chart ID and result, including optional IO events, without routing or legacy fields.</param>
+            <param name="score">The chart ID and result, including optional judgments and IO events, without routing or legacy fields.</param>
             <param name="cancellationToken">Cancels the request, which may already have reached the service.</param>
             <returns>The submission outcome without the response identifiers. A lost response never triggers a retry or legacy submission.</returns>
             <exception cref="T:System.ArgumentException">The level hash or score is invalid.</exception>
@@ -4543,7 +4724,7 @@
         <member name="M:MajdataNet.Client.ScoresApi.SubmitWithResultAsync(System.String,MajdataNet.Client.Models.ScoreRequest,System.Threading.CancellationToken)">
             <summary>Submits a play by level hash and reads the identifiers assigned to the best score and this play.</summary>
             <param name="levelHash">The played level's 64 lowercase hexadecimal characters.</param>
-            <param name="score">The chart ID and result, including optional IO events, without routing or legacy fields.</param>
+            <param name="score">The chart ID and result, including optional judgments and IO events, without routing or legacy fields.</param>
             <param name="cancellationToken">Cancels the request, which may already have reached the service.</param>
             <returns>The submission identifiers or an error. A lost or invalid response can leave the outcome unknown and never triggers another submission.</returns>
             <exception cref="T:System.ArgumentException">The level hash or score is invalid.</exception>
@@ -4552,7 +4733,7 @@
         <member name="M:MajdataNet.Client.ScoresApi.SubmitLegacyAsync(System.Guid,MajdataNet.Client.Models.LegacyScoreRequest,System.Threading.CancellationToken)">
             <summary>Submits a play to the compatibility endpoint selected by the caller.</summary>
             <param name="chartId">The played chart.</param>
-            <param name="score">The original chart hash, level index and result, including optional IO events.</param>
+            <param name="score">The original chart hash, level index and result, including optional judgments and IO events.</param>
             <param name="cancellationToken">Cancels the request, which may already have reached the service.</param>
             <returns>The submission outcome. A rejected chart hash is not retried.</returns>
             <exception cref="T:System.ArgumentException">The score, chart hash or difficulty index is invalid.</exception>
@@ -4564,16 +4745,23 @@
             <returns>True for HTTP 405, 501 or a 404 without a business code or with code 40499. A missing level is not a routing failure.</returns>
             <exception cref="T:System.ArgumentNullException">The result is null.</exception>
         </member>
-        <member name="M:MajdataNet.Client.ScoresApi.ValidateScore(MajdataNet.Client.Models.Accuracy,System.Int64)">
+        <member name="M:MajdataNet.Client.ScoresApi.ValidateScore(MajdataNet.Client.Models.Accuracy,System.Int64,MajdataNet.Client.Models.JudgeDetail,System.Nullable{MajdataNet.Client.Models.JudgeStyle})">
             <summary>Checks the basic numeric constraints common to both submission bodies.</summary>
             <param name="accuracy">The DX and classic percentages.</param>
             <param name="dxScore">The nonnegative DX score.</param>
-            <exception cref="T:System.ArgumentException">The accuracy is missing or the score is outside protocol bounds.</exception>
+            <param name="detail">Optional judgment counts for the five note types.</param>
+            <param name="judgeStyle">The reported judgment style, if any.</param>
+            <exception cref="T:System.ArgumentException">The result or its judgments are outside protocol bounds.</exception>
+        </member>
+        <member name="M:MajdataNet.Client.ScoresApi.HasValidCounts(MajdataNet.Client.Models.JudgeInfo)">
+            <summary>Checks one note type before serializing a score.</summary>
+            <param name="counts">The individual grade counts for the note type.</param>
+            <returns>True when the group is present and every count is nonnegative.</returns>
         </member>
         <member name="M:MajdataNet.Client.ScoresApi.CreateLevelScoreRequest(System.String,MajdataNet.Client.Models.ScoreRequest)">
             <summary>Validates and serializes a play for the level-hash submission route.</summary>
             <param name="levelHash">The played level's 64 lowercase hexadecimal characters.</param>
-            <param name="score">The chart ID and result, including optional IO events.</param>
+            <param name="score">The chart ID and result, including optional judgments and IO events.</param>
             <returns>The request ready to send to the service.</returns>
             <exception cref="T:System.ArgumentException">The level hash, score or IO events are invalid.</exception>
         </member>
