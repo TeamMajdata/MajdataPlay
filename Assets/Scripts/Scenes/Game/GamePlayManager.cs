@@ -1746,6 +1746,7 @@ namespace MajdataPlay.Scenes.Game
             print("GameResult: " + accStats.Achievement_A);
             var result = _objectCounter.GetPlayRecord(_songDetail, _listConfig.SelectedDiff) with
             {
+                JudgeStyle = ModInfo.JudgeStyle,
                 InputRecords = _ioRecorder?.Finish()
             };
             _gameInfo.RecordResult(result);

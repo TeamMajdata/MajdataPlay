@@ -14,8 +14,11 @@ using MajdataPlay.Net;
 using MajdataPlay.Net.Models;
 using MajdataPlay.Diagnostics;
 using MajdataPlay.Scenes.Game;
+using MajdataPlay.Scenes.Game.Notes;
+using MajdataPlay.Settings;
 using MajdataPlay.Tests;
 using MajdataPlay.Tests.Game.Misc.Support;
+using MajdataPlay.Tests.Game.Scenes.PlayMode.Support;
 using Newtonsoft.Json.Linq;
 using NUnit.Framework;
 using UnityEngine.TestTools;
@@ -1331,6 +1334,58 @@ namespace MajdataPlay.Tests.Game.Misc.Net
             });
         }
 
+        /// <summary>Checks the fifteen raw grades and all five groups on the level route and its legacy fallback.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator PostScoreAsync_BothRoutesKeepIndividualJudgments()
+        {
+            return UniTask.ToCoroutine(async () =>
+            {
+                using var song = CreateSong();
+                _http.Responder = request => request.RequestUri!.AbsolutePath.Contains("maiscore/level/")
+                    ? StubHttpScope.Respond(HttpStatusCode.NotFound, string.Empty)
+                    : StubHttpScope.Respond(HttpStatusCode.OK, string.Empty);
+                var score = new MaiScore
+                {
+                    LevelHash = new string('a', 64),
+                    JudgeStyle = JudgeStyleOption.GACHI,
+                    JudgeDetail = JudgeRecords.Detail(
+                        tap: JudgeRecords.Info(
+                            (JudgeGrade.Miss, 1), (JudgeGrade.LateGood, 2), (JudgeGrade.LateGreat3rd, 3),
+                            (JudgeGrade.LateGreat2nd, 4), (JudgeGrade.LateGreat, 5), (JudgeGrade.LatePerfect3rd, 6),
+                            (JudgeGrade.LatePerfect2nd, 7), (JudgeGrade.Perfect, 8), (JudgeGrade.FastPerfect2nd, 9),
+                            (JudgeGrade.FastPerfect3rd, 10), (JudgeGrade.FastGreat, 11), (JudgeGrade.FastGreat2nd, 12),
+                            (JudgeGrade.FastGreat3rd, 13), (JudgeGrade.FastGood, 14), (JudgeGrade.TooFast, 15)),
+                        hold: JudgeRecords.Info((JudgeGrade.Perfect, 16)),
+                        slide: JudgeRecords.Info((JudgeGrade.Perfect, 17)),
+                        breakInfo: JudgeRecords.Info((JudgeGrade.Perfect, 18)),
+                        touch: JudgeRecords.Info((JudgeGrade.Perfect, 19)))
+                };
+
+                Assert.That((await song.Activity.SubmitScoreAsync(score, ChartLevel.Master)).IsSuccess, Is.True);
+
+                var expectedTap = JObject.Parse(@"{
+                    ""miss"":1, ""lateGood"":2, ""lateGreat3rd"":3, ""lateGreat2nd"":4, ""lateGreat"":5,
+                    ""latePerfect3rd"":6, ""latePerfect2nd"":7, ""perfect"":8, ""fastPerfect2nd"":9,
+                    ""fastPerfect3rd"":10, ""fastGreat"":11, ""fastGreat2nd"":12, ""fastGreat3rd"":13,
+                    ""fastGood"":14, ""tooFast"":15
+                }");
+                Assert.That(_http.Requests, Has.Length.EqualTo(2));
+                foreach (var request in _http.Requests)
+                {
+                    var body = JObject.Parse(request.Body);
+                    Assert.That((int?)body["judge_style"], Is.EqualTo(2));
+                    Assert.That(body.ContainsKey("records"), Is.False);
+                    var detail = body["detail"]!;
+                    Assert.That(JToken.DeepEquals(detail["tap"], expectedTap), Is.True, request.Body);
+                    Assert.That((int?)detail["hold"]!["perfect"], Is.EqualTo(16));
+                    Assert.That((int?)detail["slide"]!["perfect"], Is.EqualTo(17));
+                    Assert.That((int?)detail["break"]!["perfect"], Is.EqualTo(18));
+                    Assert.That((int?)detail["touch"]!["perfect"], Is.EqualTo(19));
+                }
+            });
+        }
+
         /// <summary>Checks that the level route carries the IO events in play order with the exact protocol fields.</summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]
@@ -1414,7 +1469,13 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 var warningsBefore = CountQueuedWarnings(TooLargeWarning);
                 _http.Responder = _ => StubHttpScope.Respond(
                     _http.Requests.Length == 1 ? HttpStatusCode.RequestEntityTooLarge : HttpStatusCode.OK, string.Empty);
-                var score = new MaiScore { LevelHash = new string('a', 64), DXScore = 42 };
+                var score = new MaiScore
+                {
+                    LevelHash = new string('a', 64),
+                    DXScore = 42,
+                    JudgeStyle = JudgeStyleOption.DEFAULT,
+                    JudgeDetail = JudgeRecords.Detail(tap: JudgeRecords.Info((JudgeGrade.Perfect, 14)))
+                };
 
                 Assert.That((await song.Activity.SubmitScoreAsync(score, ChartLevel.Master, CreateInputRecords())).IsSuccess, Is.True);
 
@@ -1423,6 +1484,8 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 Assert.That(requests[1].Uri, Is.EqualTo(requests[0].Uri));
                 var refused = JObject.Parse(requests[0].Body);
                 AssertInputRecords(refused);
+                Assert.That((int?)refused["judge_style"], Is.Zero);
+                Assert.That((int?)refused["detail"]!["tap"]!["perfect"], Is.EqualTo(14));
                 refused.Remove("records");
                 Assert.That(JToken.DeepEquals(JObject.Parse(requests[1].Body), refused), Is.True, "Only the records are dropped.");
                 Assert.That(CountQueuedWarnings(TooLargeWarning) - warningsBefore, Is.EqualTo(1));
@@ -1544,7 +1607,12 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 _http.RespondWith(HttpStatusCode.OK);
                 var records = new InputRecord[MajdataNet.Client.Models.GameIORecord.MaxRecordsPerPlay];
                 Array.Fill(records, new InputRecord(byte.MaxValue, true, int.MinValue));
-                var score = new MaiScore { LevelHash = new string('a', 64) };
+                var score = new MaiScore
+                {
+                    LevelHash = new string('a', 64),
+                    JudgeStyle = JudgeStyleOption.DEFAULT,
+                    JudgeDetail = JudgeRecords.Detail(tap: JudgeRecords.Info((JudgeGrade.Perfect, records.Length)))
+                };
 
                 Assert.That((await song.Activity.SubmitScoreAsync(score, ChartLevel.Master, records)).IsSuccess, Is.True);
 

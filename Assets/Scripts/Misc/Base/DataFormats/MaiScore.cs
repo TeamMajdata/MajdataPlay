@@ -2,6 +2,8 @@ using AccountScore = MajdataNet.Client.Models.AccountScore;
 using MajdataPlay.Collections;
 using Sdk = MajdataNet.Client.Models;
 using MajdataPlay.Scenes.Game;
+using MajdataPlay.Scenes.Game.Notes;
+using MajdataPlay.Settings;
 using System;
 
 #nullable enable
@@ -26,6 +28,8 @@ namespace MajdataPlay
         public long PlayCount { get; set; }
         /// <summary>Gets or sets the detailed judgments of the latest play.</summary>
         public JudgeDetail? JudgeDetail { get; set; }
+        /// <summary>Gets the judgment style captured for a single play, or null for scores without a reported style.</summary>
+        public JudgeStyleOption? JudgeStyle { get; init; }
         /// <summary>Gets or sets the local time of the latest play.</summary>
         public DateTime Timestamp { get; set; }
         /// <summary>Gets or sets the best combo state.</summary>
@@ -45,6 +49,7 @@ namespace MajdataPlay
                 DXScore = result.DXScore,
                 TotalDXScore = result.TotalDXScore,
                 JudgeDetail = result.JudgeRecord,
+                JudgeStyle = result.JudgeStyle,
                 Fast = result.Fast,
                 Late = result.Late,
                 ComboState = result.ComboState,
@@ -81,6 +86,8 @@ namespace MajdataPlay
                 Acc = new Sdk.Accuracy { Dx = Acc.DX, Classic = Acc.Classic },
                 DxScore = DXScore,
                 ComboState = (Sdk.ComboState)ComboState,
+                Detail = ToOnlineDetail(),
+                JudgeStyle = (Sdk.JudgeStyle?)JudgeStyle,
                 Records = records
             };
         }
@@ -109,7 +116,57 @@ namespace MajdataPlay
                 Acc = new Sdk.Accuracy { Dx = Acc.DX, Classic = Acc.Classic },
                 DxScore = DXScore,
                 ComboState = (Sdk.ComboState)ComboState,
+                Detail = ToOnlineDetail(),
+                JudgeStyle = (Sdk.JudgeStyle?)JudgeStyle,
                 Records = records
+            };
+        }
+
+        /// <summary>Copies the five result groups without folding individual grades into display totals.</summary>
+        /// <returns>The counts for either submission route, or null when this score has no judgment data.</returns>
+        private Sdk.JudgeDetail? ToOnlineDetail()
+        {
+            if (JudgeDetail is not { } detail)
+            {
+                return null;
+            }
+            return new Sdk.JudgeDetail
+            {
+                Tap = ToOnlineCounts(detail, ScoreNoteType.Tap),
+                Hold = ToOnlineCounts(detail, ScoreNoteType.Hold),
+                Slide = ToOnlineCounts(detail, ScoreNoteType.Slide),
+                Break = ToOnlineCounts(detail, ScoreNoteType.Break),
+                Touch = ToOnlineCounts(detail, ScoreNoteType.Touch)
+            };
+        }
+
+        /// <summary>Maps each raw timing grade to its SDK field, keeping TOO FAST separate from MISS.</summary>
+        /// <param name="detail">The play's judgments. HOLD already includes TOUCH HOLD.</param>
+        /// <param name="type">The note group to copy.</param>
+        /// <returns>The fifteen counts, all zero for an absent note group.</returns>
+        private static Sdk.JudgeInfo ToOnlineCounts(JudgeDetail detail, ScoreNoteType type)
+        {
+            if (!detail.TryGetValue(type, out var counts))
+            {
+                return new Sdk.JudgeInfo();
+            }
+            return new Sdk.JudgeInfo
+            {
+                Miss = counts[JudgeGrade.Miss],
+                LateGood = counts[JudgeGrade.LateGood],
+                LateGreat3rd = counts[JudgeGrade.LateGreat3rd],
+                LateGreat2nd = counts[JudgeGrade.LateGreat2nd],
+                LateGreat = counts[JudgeGrade.LateGreat],
+                LatePerfect3rd = counts[JudgeGrade.LatePerfect3rd],
+                LatePerfect2nd = counts[JudgeGrade.LatePerfect2nd],
+                Perfect = counts[JudgeGrade.Perfect],
+                FastPerfect2nd = counts[JudgeGrade.FastPerfect2nd],
+                FastPerfect3rd = counts[JudgeGrade.FastPerfect3rd],
+                FastGreat = counts[JudgeGrade.FastGreat],
+                FastGreat2nd = counts[JudgeGrade.FastGreat2nd],
+                FastGreat3rd = counts[JudgeGrade.FastGreat3rd],
+                FastGood = counts[JudgeGrade.FastGood],
+                TooFast = counts[JudgeGrade.TooFast]
             };
         }
     }

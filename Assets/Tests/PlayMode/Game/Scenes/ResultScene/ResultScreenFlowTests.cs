@@ -86,6 +86,7 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ResultScene
                 Level = ChartLevel.Master,
                 Acc = new Accurate { DX = dx, Classic = dx - 1 },
                 JudgeRecord = detail,
+                JudgeStyle = JudgeStyleOption.DEFAULT,
                 Fast = 3,
                 Late = 4,
                 DXScore = 900,
@@ -303,7 +304,7 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ResultScene
             return song;
         }
 
-        /// <summary>Checks that the score uploaded by the screen carries the recorded input of the play.</summary>
+        /// <summary>Checks that the screen submits the play's judgments, style and recorded input together.</summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]
         public IEnumerator Start_UploadsScoreWithInputRecords()
@@ -324,7 +325,10 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ResultScene
                 { ""version"": 1, ""inputId"": 139, ""state"": 0, ""timestampMs"": 200 }
             ]");
             handler.Bodies.TryPeek(out var body);
-            Assert.That(JToken.DeepEquals(JObject.Parse(body!)["records"], expected), Is.True, body);
+            var submitted = JObject.Parse(body!);
+            Assert.That(JToken.DeepEquals(submitted["records"], expected), Is.True, body);
+            Assert.That((int?)submitted["judge_style"], Is.Zero);
+            Assert.That((int?)submitted["detail"]!["tap"]!["perfect"], Is.EqualTo(1));
         }
 
         /// <summary>Checks the clear marks, ranks and failure message of non-perfect results.</summary>

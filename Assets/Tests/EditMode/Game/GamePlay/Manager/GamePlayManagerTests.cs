@@ -353,12 +353,15 @@ namespace MajdataPlay.Tests.Game.GamePlay.Manager
             PrivateMember.SetField(_manager, "_objectCounter", counter);
             PrivateMember.SetField(_manager, "_gameInfo", info);
             PrivateMember.SetField(_manager, "_songDetail", song);
+            PrivateMember.SetProperty(_manager, nameof(GamePlayManager.ModInfo), new GameModInfo { JudgeStyle = JudgeStyleOption.MAJI });
             counter.ReportResult(_objects.Add<TapDrop>(), new NoteJudgeResult { Grade = JudgeGrade.Miss });
 
             var silent = (GameResult)PrivateMember.Invoke(_manager, "CalculateScore", false)!;
             var withEffect = (GameResult)PrivateMember.Invoke(_manager, "CalculateScore", true)!;
 
             Assert.That(silent.SongDetail, Is.SameAs(song));
+            Assert.That(silent.JudgeStyle, Is.EqualTo(JudgeStyleOption.MAJI));
+            Assert.That(info.GetLastResult().JudgeStyle, Is.EqualTo(JudgeStyleOption.MAJI));
             Assert.That(silent.ComboState, Is.EqualTo(ComboState.None));
             Assert.That(withEffect.ComboState, Is.EqualTo(ComboState.None));
             Assert.That(info.GetLastResult().SongDetail, Is.SameAs(song));
