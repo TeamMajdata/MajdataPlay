@@ -70,10 +70,12 @@ FFMPEG_LIBRARIES = [
         "libswscale.so", "libFFmpegUnityBridge.so")
 ]
 AUDIO_LIBRARY = "Assets/Plugins/OpenHarmony/MajAudio/arm64-v8a/libMajAudio.so"
+CURL_LIBRARY = "Assets/Plugins/MajdataPlay/Net/Curl/Plugins/OpenHarmony/arm64-v8a/libcurl.so"
 # Every library that a package must contain -> the command that provides it.
 PLAYER_LIBRARIES = {
     **dict.fromkeys(FFMPEG_LIBRARIES, "git submodule update --init --recursive"),
     AUDIO_LIBRARY: "python3 Tools/Native/MajAudio/build.py --ohos",
+    CURL_LIBRARY: "./scripts/build-openharmony.sh in libcurl-unity, then copy the output as in Tools/Tuanjie/README.md",
 }
 # Every native library of the player uses the importer settings of the SQLite library, but keeps its GUID and preload flag.
 LIBRARY_IMPORTER = TOOLS / "SQLite" / "libgilzoide-sqlite-net.so.meta"

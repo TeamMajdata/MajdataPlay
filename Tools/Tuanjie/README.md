@@ -11,12 +11,19 @@ commit files from the copy.
 | `convert_project.py` | Converts the copy: packages, settings, importers, serialized assets |
 | `manifest.json` | Packages of the copy |
 | `build_sqlite.sh` | Builds the SQLite library that `com.gilzoide.sqlite-net` does not ship for OpenHarmony |
-| `SQLite/` | Importer settings that `build_sqlite.sh` installs beside the library; the converter uses them for FFmpeg and MajAudio too |
+| `SQLite/` | Importer settings that `build_sqlite.sh` installs beside the library; the converter uses them for FFmpeg, MajAudio and libcurl too |
 
 The Python scripts run on Windows, macOS and Linux and need Git and Python 3.8 or later. `build_sqlite.sh` needs bash on
 macOS or Linux, but its result is committed, so a normal build does not run it. The same applies to `libMajAudio.so`, the
 audio engine in `Assets/Plugins/OpenHarmony/MajAudio`, which `Tools/Native/MajAudio/build.py --ohos` builds. The converter
-stops when that library is missing or is not built for arm64.
+stops if any required native library is missing or is not built for arm64.
+
+The committed `libcurl.so` comes from [libcurl-unity](https://github.com/TeamMajdata/libcurl-unity)
+(revision `45165e2`). To replace it, follow that repository's OpenHarmony instructions, run
+`./scripts/build-openharmony.sh` and copy both `libcurl.so` and `ThirdPartyNotices.txt` from
+`output/OpenHarmony/arm64-v8a/` to `Assets/Plugins/MajdataPlay/Net/Curl/Plugins/OpenHarmony/arm64-v8a/`.
+Keep the existing `.meta` files. Run `python -B Tools/Tests/Modules/CurlAbiValidation/test_openharmony.py`
+from the project root to check the library and importer in isolation.
 
 ## Requirements
 
@@ -102,7 +109,7 @@ Phones do not offer that permission, so there the files stay in the private dire
 ## What the converter changes
 
 - Removes tests, Android graphics states and the TextMesh Pro shader graphs, which need Unity 6 or missing packages.
-- Adds `OpenHarmony` to the assembly definitions of SkiaSharp and FFmpeg, and enables `libMajAudio.so` and the FFmpeg
+- Adds `OpenHarmony` to the assembly definitions of SkiaSharp and FFmpeg, and enables `libcurl.so`, `libMajAudio.so` and the FFmpeg
   libraries of `Native/OpenHarmony/arm64-v8a` for it. The repository cannot contain the name, because Unity 6 rejects
   unknown platforms.
 - Lowers the versions of the player, graphics, quality and tag settings, and adds the OpenHarmony entries.
