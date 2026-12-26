@@ -1224,8 +1224,8 @@ MonoBehaviour:
   _passwordInput: {fileID: 486500994}
   _usernameClearButton: {fileID: 506705539}
   _passwordClearButton: {fileID: 1122664624}
-  _button4: {fileID: 256638717}
-  _button5: {fileID: 86439848}
+  _button4: {fileID: 256638721}
+  _button5: {fileID: 86439852}
   _loading: {fileID: 962216817}
   _hintTextObject: {fileID: 579125878}
   _hintText: {fileID: 579125880}

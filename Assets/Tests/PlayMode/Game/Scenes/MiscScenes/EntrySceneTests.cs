@@ -2,6 +2,7 @@ using UserProfile = MajdataNet.Client.Models.UserProfile;
 using System;
 using System.Collections;
 using LitMotion;
+using MajdataPlay.Behaviours.UI;
 using MajdataPlay.IO;
 using MajdataPlay.Net;
 using MajdataPlay.Net.Models;
@@ -277,8 +278,8 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.MiscScenes
             PrivateMember.SetField(login, "_passwordInput", password);
             PrivateMember.SetField(login, "_usernameComponent", username.gameObject);
             PrivateMember.SetField(login, "_passwordComponent", password.gameObject);
-            PrivateMember.SetField(login, "_button4", CreateRect("LoginButton", login.transform));
-            PrivateMember.SetField(login, "_button5", CreateRect("GuestButton", login.transform));
+            PrivateMember.SetField(login, "_button4", CreateRect("LoginButton", login.transform).AddComponent<ButtonAnimation>());
+            PrivateMember.SetField(login, "_button5", CreateRect("GuestButton", login.transform).AddComponent<ButtonAnimation>());
             PrivateMember.SetField(login, "_usernameClearButton", CreateRect("UserClear", login.transform));
             PrivateMember.SetField(login, "_passwordClearButton", CreateRect("PasswordClear", login.transform));
             PrivateMember.SetField(login, "_hintText", CreateText("Hint", login.transform));
@@ -333,13 +334,17 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.MiscScenes
             return handler;
         }
 
-        /// <summary>Checks both choices and the input gate together.</summary>
+        /// <summary>Checks that both animations stay enabled while their visibility follows the input gate.</summary>
         /// <param name="login">The live login form.</param>
         /// <param name="visible">Whether the player can submit or skip this endpoint.</param>
         private static void AssertLoginChoices(LoginManager login, bool visible)
         {
-            Assert.That(PrivateMember.GetField<GameObject>(login, "_button4").activeInHierarchy, Is.EqualTo(visible), "Login");
-            Assert.That(PrivateMember.GetField<GameObject>(login, "_button5").activeInHierarchy, Is.EqualTo(visible), "Guest");
+            var submit = PrivateMember.GetField<ButtonAnimation>(login, "_button4");
+            var guest = PrivateMember.GetField<ButtonAnimation>(login, "_button5");
+            Assert.That(submit.isActiveAndEnabled, Is.True, "Login must stay enabled to animate.");
+            Assert.That(guest.isActiveAndEnabled, Is.True, "Guest must stay enabled to animate.");
+            Assert.That(submit.Active, Is.EqualTo(visible), "Login");
+            Assert.That(guest.Active, Is.EqualTo(visible), "Guest");
             Assert.That(PrivateMember.GetField<bool>(login, "_isReady"), Is.EqualTo(visible));
         }
 

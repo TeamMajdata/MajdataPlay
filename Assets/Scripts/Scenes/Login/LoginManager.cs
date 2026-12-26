@@ -1,5 +1,6 @@
 using MajdataNet.Client;
 using Cysharp.Threading.Tasks;
+using MajdataPlay.Behaviours.UI;
 using MajdataPlay.Buffers;
 using MajdataPlay.Diagnostics;
 using MajdataPlay.IO;
@@ -63,12 +64,12 @@ namespace MajdataPlay.Scenes.Login
         /// <summary>The Login button for the current endpoint.</summary>
         [FormerlySerializedAs("Button4")]
         [SerializeField]
-        private GameObject _button4 = null!;
+        private ButtonAnimation _button4 = null!;
 
         /// <summary>The Guest button that skips the current endpoint.</summary>
         [FormerlySerializedAs("Button5")]
         [SerializeField]
-        private GameObject _button5 = null!;
+        private ButtonAnimation _button5 = null!;
 
         [SerializeField]
         private GameObject _loading;
@@ -239,7 +240,7 @@ namespace MajdataPlay.Scenes.Login
             _commandMailbox.Enqueue(frame, _authStageGeneration, commands);
         }
 
-        /// <summary>Shows or hides the two ways to leave the login form together.</summary>
+        /// <summary>Extends or retracts the Login and Guest buttons together.</summary>
         /// <param name="visible">Whether the player can choose Login or Guest.</param>
         private void SetLoginButtonsVisible(bool visible)
         {
