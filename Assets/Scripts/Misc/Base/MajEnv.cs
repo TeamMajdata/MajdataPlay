@@ -394,7 +394,7 @@ namespace MajdataPlay
             CacheDirectory = FileSystem.Directory.Create(Application.temporaryCachePath);
 #elif UNITY_OPENHARMONY
             // The player ability asks for access to the shared download directory only after its page has loaded, so a
-            // grant takes effect at the next start. Until then, or without a grant, the persistent directory is used.
+            // grant may take effect only at the next start. Until then, or without one, the persistent directory is used.
             const string sharedRootPath = "/storage/Users/currentUser/Download/net.majdata.majdataplay";
             var rootPath = sharedRootPath;
             PersistentDirectory = FileSystem.Directory.Open(Application.persistentDataPath);

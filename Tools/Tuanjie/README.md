@@ -106,8 +106,8 @@ hdc hilog
 
 Recordings are saved to `RecordOutputs` in the shared directory `Download/<bundle name>` when the game may write there.
 Tablets and 2-in-1 devices ask for the permission `READ_WRITE_DOWNLOAD_DIRECTORY`. Phones do not offer it, so there the
-player ability obtains the directory through the download mode of the system file picker. Either grant takes effect at the
-next start; without one, the files stay in the private directory of the application.
+player ability obtains the directory through the download mode of the system file picker, usually without a dialog. Either
+grant takes effect at the next start at the latest; without one, the files stay in the private directory of the application.
 
 ## What the converter changes
 

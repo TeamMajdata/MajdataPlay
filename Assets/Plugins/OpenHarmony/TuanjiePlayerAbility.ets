@@ -29,7 +29,7 @@ export default class TuanjiePlayerAbility extends UIAbility {
   onWindowStageCreate(windowStage: window.WindowStage): void {
     // The game content never waits for the access to the Download directory, because the system rejects requests until a
     // page is loaded. The game checks for itself whether the shared directory is writable and otherwise uses its private
-    // one, so a new grant takes effect at the next start.
+    // one, so a new grant takes effect at the next start at the latest.
     windowStage.loadContent(this.defaultPageUri, (err: ESObject, data: ESObject) => {
         if (err.code) {
           TuanjieLog.error('Failed to load the content. Cause: %{public}s', JSON.stringify(err) ?? '');
@@ -95,7 +95,7 @@ export default class TuanjiePlayerAbility extends UIAbility {
 
     const result = await atManager.requestPermissionsFromUser(this.context, [DOWNLOAD_PERMISSION]);
     if (result.authResults[0] === abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED) {
-      TuanjieLog.info('Download directory permission granted, the shared directory is used from the next start');
+      TuanjieLog.info('Download directory permission granted, the shared directory is used from the next start at the latest');
     } else if (result.dialogShownResults?.[0]) {
       TuanjieLog.warn('Download directory permission denied by the user, the private directory is used');
     } else {
@@ -121,7 +121,7 @@ export default class TuanjiePlayerAbility extends UIAbility {
 
     const grantedDirectory = new fileUri.FileUri(uris[0]).path;
     if (grantedDirectory === directory) {
-      TuanjieLog.info('Download directory granted, the shared directory is used from the next start');
+      TuanjieLog.info('Download directory granted, the shared directory is used from the next start at the latest');
     } else {
       TuanjieLog.error('Download directory granted at the unexpected path %{public}s', grantedDirectory);
     }
