@@ -84,8 +84,18 @@ namespace MajdataPlay.IO
             AddPointer(id, position, radius, ended, camera, 0);
         }
 
-        public void AddPointer(int id, Vector3 position, float radius, bool ended, Camera camera, long pressTicks)
+        /// <summary>Adds the zones that a pointer touches in this frame and counts the zones that it entered.</summary>
+        /// <param name="id">The identifier of the pointer while it is down.</param>
+        /// <param name="position">The screen position.</param>
+        /// <param name="radius">The contact radius.</param>
+        /// <param name="ended">Whether the pointer was lifted in this frame.</param>
+        /// <param name="camera">The camera that shows the zones.</param>
+        /// <param name="pressTicks">The input-clock time of the event, or zero when it is unknown.</param>
+        /// <returns>Whether the pointer touches any zone.</returns>
+        public bool AddPointer(int id, Vector3 position, float radius, bool ended, Camera camera, long pressTicks)
         {
+            // Twelve buttons and 34 sensors; the higher bits hold flags and a version.
+            const ulong ZoneMask = (1UL << (12 + 34)) - 1;
             _seenPointers.Add(id);
             _positions.TryGetValue(id, out var previous);
             var current = 0UL;
@@ -99,6 +109,7 @@ namespace MajdataPlay.IO
                 _positions.Remove(id);
             else
                 _positions[id] = current;
+            return (current & ZoneMask) != 0;
         }
 
         void CountClicks(ulong previous, ulong current, bool sensorOnly, Click click)

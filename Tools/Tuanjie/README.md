@@ -124,7 +124,8 @@ the bottom that leaves the game still works.
 The engine passes the time of touches in milliseconds where the input system expects seconds. `ScaledTouchTime` corrects this,
 so that the judgment uses the time of the contact and not the frame that reads it.
 
-`TouchTimingDiagnostics` in `Logs/MajPlayRuntime.log` lists the time of each press and its age when the game sampled it.
+`TouchTimingDiagnostics` in `Logs/MajPlayRuntime.log` lists the time of each press and its age when the game sampled it. A
+press that touches no zone is marked with `!` and its screen position.
 
 ## What the converter changes
 

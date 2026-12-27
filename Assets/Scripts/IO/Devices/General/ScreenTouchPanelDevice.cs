@@ -14,7 +14,7 @@ namespace MajdataPlay.IO
         readonly PointerInputState _state = new();
         float _maxTouchRadius = -1f;
 #if UNITY_OPENHARMONY && !UNITY_EDITOR
-        /// <summary>Shows how the engine dates touches, which its documentation does not say.</summary>
+        /// <summary>Shows the age of the corrected touch times and the presses that miss every zone.</summary>
         private readonly TouchTimingDiagnostics _timing = new();
 #endif
 
@@ -45,14 +45,15 @@ namespace MajdataPlay.IO
                     if (!touch.valid) continue;
                     var radius = touch.radius.magnitude;
                     var pressTicks = GetPressTicks(touch, InputClock.Now);
+                    var isInZone = _state.AddPointer(touch.touchId, touch.screenPosition,
+                        radius / platformRadiusAdjust, touch.ended, camera, pressTicks);
 #if UNITY_OPENHARMONY && !UNITY_EDITOR
                     if (touch.began)
                     {
-                        _timing.AddPress(UnityEngine.Time.realtimeSinceStartupAsDouble - GetEventSeconds(touch.startTime), DateTime.Now);
+                        var age = UnityEngine.Time.realtimeSinceStartupAsDouble - GetEventSeconds(touch.startTime);
+                        _timing.AddPress(age, DateTime.Now, isInZone, touch.screenPosition);
                     }
 #endif
-                    _state.AddPointer(touch.touchId, touch.screenPosition,
-                        radius / platformRadiusAdjust, touch.ended, camera, pressTicks);
                     if (radius > _maxTouchRadius)
                     {
                         MajDebug.LogInfo($"Touch radius: {radius}");
