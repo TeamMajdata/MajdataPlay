@@ -1,12 +1,17 @@
 import window from '@ohos.window';
 import { abilityAccessCtrl, AbilityConstant, Permissions, UIAbility, Want } from '@kit.AbilityKit';
 import { HarmonyOSAbilityRegister, SetToGlobalThis, TuanjiePlayer, TuanjieLog } from 'tuanjieLib';
-import { BusinessError } from '@kit.BasicServicesKit';
+import { BusinessError, deviceInfo } from '@kit.BasicServicesKit';
+import { fileIo, fileUri, picker } from '@kit.CoreFileKit';
 
 // Based on OpenHarmonyAppTemplate/entry/src/main/ets/ability/TuanjiePlayerAbility.ets of Tuanjie 1.11.4.
 // Compare with that template again when the engine version changes.
 
 const DOWNLOAD_PERMISSION: Permissions = 'ohos.permission.READ_WRITE_DOWNLOAD_DIRECTORY'
+// The system rejects the permission on every other device type, such as phones, without showing a dialog.
+const DOWNLOAD_PERMISSION_DEVICE_TYPES: string[] = ['2in1', 'tablet']
+// MajEnv opens Download/<bundle name> below the same directory.
+const DOWNLOAD_ROOT: string = '/storage/Users/currentUser/Download'
 
 export default class TuanjiePlayerAbility extends UIAbility {
   private defaultPageUri: string = "pages/Index"
@@ -22,16 +27,16 @@ export default class TuanjiePlayerAbility extends UIAbility {
   }
 
   onWindowStageCreate(windowStage: window.WindowStage): void {
-    // The game content never waits for the permission: the system rejects permission requests until a page is loaded,
-    // and phones do not offer the Download directory permission at all. The game checks for itself whether the shared
-    // directory is writable and otherwise uses its private one, so a new grant takes effect at the next start.
+    // The game content never waits for the access to the Download directory, because the system rejects requests until a
+    // page is loaded. The game checks for itself whether the shared directory is writable and otherwise uses its private
+    // one, so a new grant takes effect at the next start.
     windowStage.loadContent(this.defaultPageUri, (err: ESObject, data: ESObject) => {
         if (err.code) {
           TuanjieLog.error('Failed to load the content. Cause: %{public}s', JSON.stringify(err) ?? '');
           return;
         }
         TuanjieLog.info('Succeeded in loading the content. Data: %{public}s', JSON.stringify(data) ?? '');
-        this.requestDownloadPermission();
+        this.requestDownloadAccess();
       });
     this.tuanjiePlayer.onWindowStageCreate(windowStage)
   }
@@ -62,30 +67,71 @@ export default class TuanjiePlayerAbility extends UIAbility {
     SetToGlobalThis("showStaticSplash",$r('app.integer.ShowStaticSplashScreen'));
   }
 
-  // Never rejects: every failure is logged, because the game runs without the permission.
-  private async requestDownloadPermission(): Promise<void> {
+  // Never rejects: every failure is logged, because the game runs without the shared directory.
+  private async requestDownloadAccess(): Promise<void> {
     try {
-      const atManager = abilityAccessCtrl.createAtManager();
-      const grantStatus = atManager.verifyAccessTokenSync(
-        this.context.applicationInfo.accessTokenId,
-        DOWNLOAD_PERMISSION
-      );
-      if (grantStatus === abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED) {
-        TuanjieLog.info('Download directory permission already granted');
-        return;
-      }
-
-      const result = await atManager.requestPermissionsFromUser(this.context, [DOWNLOAD_PERMISSION]);
-      const granted = result.authResults[0] === abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED;
-      if (granted) {
-        TuanjieLog.info('Download directory permission granted, the shared directory is used from the next start');
+      if (DOWNLOAD_PERMISSION_DEVICE_TYPES.includes(deviceInfo.deviceType)) {
+        await this.requestDownloadPermission();
       } else {
-        TuanjieLog.warn('Download directory permission denied, the private directory is used');
+        await this.requestDownloadDirectory();
       }
     } catch (error) {
       const err: BusinessError = error as BusinessError;
-      TuanjieLog.error('Download directory permission request failed. Code: %{public}s, message: %{public}s',
-        `${err.code}`, err.message ?? '');
+      TuanjieLog.error('Download directory request failed on device type %{public}s. Code: %{public}s, message: %{public}s',
+        deviceInfo.deviceType, `${err.code}`, err.message ?? '');
+    }
+  }
+
+  private async requestDownloadPermission(): Promise<void> {
+    const atManager = abilityAccessCtrl.createAtManager();
+    const grantStatus = atManager.verifyAccessTokenSync(
+      this.context.applicationInfo.accessTokenId,
+      DOWNLOAD_PERMISSION
+    );
+    if (grantStatus === abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED) {
+      TuanjieLog.info('Download directory permission already granted');
+      return;
+    }
+
+    const result = await atManager.requestPermissionsFromUser(this.context, [DOWNLOAD_PERMISSION]);
+    if (result.authResults[0] === abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED) {
+      TuanjieLog.info('Download directory permission granted, the shared directory is used from the next start');
+    } else if (result.dialogShownResults?.[0]) {
+      TuanjieLog.warn('Download directory permission denied by the user, the private directory is used');
+    } else {
+      TuanjieLog.warn('Download directory permission rejected without asking the user, the private directory is used');
+    }
+  }
+
+  // The download mode of the picker creates Download/<bundle name> and grants lasting access to it without a permission.
+  private async requestDownloadDirectory(): Promise<void> {
+    const directory = `${DOWNLOAD_ROOT}/${this.context.applicationInfo.name}`;
+    if (this.isWritable(directory)) {
+      TuanjieLog.info('Download directory already accessible');
+      return;
+    }
+
+    const options = new picker.DocumentSaveOptions();
+    options.pickerMode = picker.DocumentPickerMode.DOWNLOAD;
+    const uris = await new picker.DocumentViewPicker(this.context).save(options);
+    if (uris.length === 0) {
+      TuanjieLog.warn('Download directory declined by the user, the private directory is used');
+      return;
+    }
+
+    const grantedDirectory = new fileUri.FileUri(uris[0]).path;
+    if (grantedDirectory === directory) {
+      TuanjieLog.info('Download directory granted, the shared directory is used from the next start');
+    } else {
+      TuanjieLog.error('Download directory granted at the unexpected path %{public}s', grantedDirectory);
+    }
+  }
+
+  private isWritable(directory: string): boolean {
+    try {
+      return fileIo.accessSync(directory, fileIo.AccessModeType.READ_WRITE);
+    } catch (error) {
+      return false;
     }
   }
 }
