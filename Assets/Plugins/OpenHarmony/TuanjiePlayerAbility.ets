@@ -1,6 +1,14 @@
 import window from '@ohos.window';
 import { abilityAccessCtrl, AbilityConstant, Permissions, UIAbility, Want } from '@kit.AbilityKit';
-import { HarmonyOSAbilityRegister, SetToGlobalThis, TuanjiePlayer, TuanjieLog } from 'tuanjieLib';
+import {
+  HarmonyOSAbilityRegister,
+  RecordingGallery,
+  REGISTER_GLOBAL_CALL_OBJECT,
+  SetToGlobalThis,
+  TuanjiePlayer,
+  TuanjieLog,
+  UNREGISTER_GLOBAL_CALL_OBJECT
+} from 'tuanjieLib';
 import { BusinessError, deviceInfo } from '@kit.BasicServicesKit';
 import { fileIo, fileUri, picker } from '@kit.CoreFileKit';
 
@@ -20,9 +28,11 @@ export default class TuanjiePlayerAbility extends UIAbility {
     this.setConfig();
     HarmonyOSAbilityRegister.register();
     this.tuanjiePlayer.onCreate(this.context, want, launchParam);
+    REGISTER_GLOBAL_CALL_OBJECT(RecordingGallery.INSTANCE_NAME, new RecordingGallery(this.context));
   }
 
   onDestroy(): void {
+    UNREGISTER_GLOBAL_CALL_OBJECT(RecordingGallery.INSTANCE_NAME);
     this.tuanjiePlayer.onDestroy();
   }
 

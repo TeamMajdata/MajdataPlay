@@ -104,7 +104,12 @@ hdc shell aa start -a TuanjiePlayerAbility -b net.majdata.majdataplay
 hdc hilog
 ```
 
-Recordings are saved to `RecordOutputs` in the shared directory `Download/<bundle name>` when the game may write there.
+Finished recordings move to the gallery, which shows them in the album `MajdataPlay`, the name of the application. The system
+asks before every save, because saving without a question needs the restricted permission `WRITE_IMAGEVIDEO`. A recording that
+is declined or cannot be saved stays in `RecordOutputs`.
+
+`RecordOutputs`, the charts, the skins and the settings are in the shared directory `Download/<bundle name>` when the game may
+write there.
 Tablets and 2-in-1 devices ask for the permission `READ_WRITE_DOWNLOAD_DIRECTORY`. Phones do not offer it, so there the
 player ability obtains the directory through the download mode of the system file picker, usually without a dialog. Either
 grant takes effect at the next start at the latest; without one, the files stay in the private directory of the application.
