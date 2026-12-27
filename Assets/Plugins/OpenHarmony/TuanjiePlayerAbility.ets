@@ -46,6 +46,7 @@ export default class TuanjiePlayerAbility extends UIAbility {
           return;
         }
         TuanjieLog.info('Succeeded in loading the content. Data: %{public}s', JSON.stringify(data) ?? '');
+        this.disableBackGesture(windowStage);
         this.requestDownloadAccess();
       });
     this.tuanjiePlayer.onWindowStageCreate(windowStage)
@@ -75,6 +76,18 @@ export default class TuanjiePlayerAbility extends UIAbility {
     SetToGlobalThis("staticSplashScreenFit", $r('app.integer.StaticSplashScreenFit'));
     SetToGlobalThis("appSplash", $r('app.media.app_splash'));
     SetToGlobalThis("showStaticSplash",$r('app.integer.ShowStaticSplashScreen'));
+  }
+
+  // A swipe from the left or right edge would otherwise take a touch away from the game. Never rejects.
+  private async disableBackGesture(windowStage: window.WindowStage): Promise<void> {
+    try {
+      await windowStage.getMainWindowSync().setGestureBackEnabled(false);
+      TuanjieLog.info('Back gesture disabled');
+    } catch (error) {
+      const err: BusinessError = error as BusinessError;
+      TuanjieLog.warn('Disabling the back gesture failed. Code: %{public}s, message: %{public}s',
+        `${err.code}`, err.message ?? '');
+    }
   }
 
   // Never rejects: every failure is logged, because the game runs without the shared directory.
