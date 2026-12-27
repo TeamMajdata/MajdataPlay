@@ -13,6 +13,10 @@ namespace MajdataPlay.IO
     {
         readonly PointerInputState _state = new();
         float _maxTouchRadius = -1f;
+#if UNITY_OPENHARMONY && !UNITY_EDITOR
+        /// <summary>Shows how the engine dates touches, which its documentation does not say.</summary>
+        private readonly TouchTimingDiagnostics _timing = new();
+#endif
 
         public bool IsConnected { get; private set; }
         public ReadOnlySpan<int> ButtonClickedCount => _state.ButtonClickedCount;
@@ -41,6 +45,12 @@ namespace MajdataPlay.IO
                     if (!touch.valid) continue;
                     var radius = touch.radius.magnitude;
                     var pressTicks = GetPressTicks(touch, InputClock.Now);
+#if UNITY_OPENHARMONY && !UNITY_EDITOR
+                    if (touch.began)
+                    {
+                        _timing.AddPress(UnityEngine.Time.realtimeSinceStartupAsDouble - touch.startTime, DateTime.Now);
+                    }
+#endif
                     _state.AddPointer(touch.touchId, touch.screenPosition,
                         radius / platformRadiusAdjust, touch.ended, camera, pressTicks);
                     if (radius > _maxTouchRadius)
@@ -49,6 +59,12 @@ namespace MajdataPlay.IO
                         _maxTouchRadius = radius;
                     }
                 }
+#if UNITY_OPENHARMONY && !UNITY_EDITOR
+                if (_timing.TryTakeReport(DateTime.Now, out var report))
+                {
+                    MajDebug.LogInfo(nameof(TouchTimingDiagnostics), report);
+                }
+#endif
             }
             finally
             {

@@ -118,6 +118,11 @@ The screen stays on while the game is in front. The game also asks for the refre
 VSync connection, because the system lowers the request of the engine to 60 Hz a few seconds after the last touch. This needs
 HarmonyOS with API version 20 or later; older systems keep their own behavior.
 
+The swipe from the left or right edge that goes back is off in the game, so that it cannot take a touch away. The swipe from
+the bottom that leaves the game still works.
+
+`TouchTimingDiagnostics` in `Logs/MajPlayRuntime.log` lists the time of each press and its age when the game sampled it.
+
 ## What the converter changes
 
 - Removes tests, Android graphics states and the TextMesh Pro shader graphs, which need Unity 6 or missing packages.
