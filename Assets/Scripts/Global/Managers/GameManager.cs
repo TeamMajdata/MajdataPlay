@@ -28,6 +28,8 @@ using MajdataPlay.Platform.MacOS;
 using MajdataPlay.Platform.iOS;
 #elif UNITY_ANDROID
 using MajdataPlay.Platform.Android;
+#elif OPENHARMONY_RUNTIME
+using MajdataPlay.Rendering.OpenHarmony;
 #endif
 using System;
 using System.Collections.Concurrent;
@@ -175,7 +177,7 @@ namespace MajdataPlay
             _timer = BuiltInTimeProvider.Stopwatch;
 #endif
             MajTimeline.TimeProvider = _builtInTimeProviders.Span[(int)_timer];
-#if UNITY_STANDALONE
+#if UNITY_STANDALONE || UNITY_OPENHARMONY
             Screen.sleepTimeout = SleepTimeout.NeverSleep;
 #endif
 
@@ -377,6 +379,8 @@ namespace MajdataPlay
             Application.targetFrameRate = fps;
 #if ANDROID_RUNTIME
             AndroidRuntime.SetFrameRate(fps);
+#elif OPENHARMONY_RUNTIME
+            RefreshRateKeeper.SetFrameRate(fps);
 #endif
         }
 
@@ -475,6 +479,9 @@ namespace MajdataPlay
 #endif
             ChangeTimerIfRequested();
             ChartImporter.OnUpdate();
+#if OPENHARMONY_RUNTIME
+            RefreshRateKeeper.OnUpdate();
+#endif
         }
 
         [Conditional("DEBUG")]

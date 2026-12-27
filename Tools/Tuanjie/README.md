@@ -114,6 +114,10 @@ Tablets and 2-in-1 devices ask for the permission `READ_WRITE_DOWNLOAD_DIRECTORY
 player ability obtains the directory through the download mode of the system file picker, usually without a dialog. Either
 grant takes effect at the next start at the latest; without one, the files stay in the private directory of the application.
 
+The screen stays on while the game is in front. The game also asks for the refresh rate of its frame limit through a native
+VSync connection, because the system lowers the request of the engine to 60 Hz a few seconds after the last touch. This needs
+HarmonyOS with API version 20 or later; older systems keep their own behavior.
+
 ## What the converter changes
 
 - Removes tests, Android graphics states and the TextMesh Pro shader graphs, which need Unity 6 or missing packages.
