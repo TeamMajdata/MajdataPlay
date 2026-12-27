@@ -395,7 +395,7 @@ namespace MajdataPlay
 #elif UNITY_OPENHARMONY
             // The player ability asks for access to the shared download directory only after its page has loaded, so a
             // grant takes effect at the next start. Phones never offer the permission and use the persistent directory.
-            const string sharedRootPath = "/storage/Users/currentUser/Download/com.bbben.MajdataPlay";
+            const string sharedRootPath = "/storage/Users/currentUser/Download/net.majdata.majdataplay";
             var rootPath = sharedRootPath;
             PersistentDirectory = FileSystem.Directory.Open(Application.persistentDataPath);
             try

@@ -17,8 +17,8 @@ TOOLS = Path(__file__).resolve().parent
 EDITOR_VERSION = "2022.3.62t21"
 EDITOR_REVISION = "80f75e1f1513"
 PLATFORM = "OpenHarmony"
-# MajEnv opens Download/<bundle name>, so the two must stay equal.
-BUNDLE_NAME = "com.bbben.MajdataPlay"
+# MajEnv opens Download/<bundle name>, so it must stay equal to the Android package name.
+BUNDLE_NAME = "net.majdata.majdataplay"
 
 # Text assets that hold serialized Unity objects.
 YAML_SUFFIXES = {

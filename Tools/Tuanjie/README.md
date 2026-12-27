@@ -89,8 +89,9 @@ To sign the package, set `OHOS_KEYSTORE`, `OHOS_KEYSTORE_PASSWORD`, `OHOS_KEY_AL
 `OHOS_PROFILE` (`.p7b`) and `OHOS_CERTIFICATE` (`.cer`). They are environment variables only, because the editor logs
 its command line. Otherwise export the project and let DevEco Studio sign it automatically.
 
-The bundle name `com.bbben.MajdataPlay` is set by `convert_project.py`. It must stay equal to the directory name
-in `MajEnv`, because the system gives each application the directory `Download/<bundle name>`.
+The bundle name `net.majdata.majdataplay` is set by `convert_project.py`. It must stay equal to the package name of
+the Android build and to the directory name in `MajEnv`, because the system gives each application the directory
+`Download/<bundle name>`.
 
 ## Run and debug
 
@@ -99,7 +100,7 @@ in `MajEnv`, because the system gives each application the directory `Download/<
 ```bash
 hdc list targets
 hdc install -r MajdataPlay.hap
-hdc shell aa start -a TuanjiePlayerAbility -b com.bbben.MajdataPlay
+hdc shell aa start -a TuanjiePlayerAbility -b net.majdata.majdataplay
 hdc hilog
 ```
 
