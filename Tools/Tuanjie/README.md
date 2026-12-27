@@ -121,6 +121,9 @@ HarmonyOS with API version 20 or later; older systems keep their own behavior.
 The swipe from the left or right edge that goes back is off in the game, so that it cannot take a touch away. The swipe from
 the bottom that leaves the game still works.
 
+The engine passes the time of touches in milliseconds where the input system expects seconds. `ScaledTouchTime` corrects this,
+so that the judgment uses the time of the contact and not the frame that reads it.
+
 `TouchTimingDiagnostics` in `Logs/MajPlayRuntime.log` lists the time of each press and its age when the game sampled it.
 
 ## What the converter changes

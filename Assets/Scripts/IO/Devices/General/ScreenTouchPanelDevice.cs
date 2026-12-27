@@ -48,7 +48,7 @@ namespace MajdataPlay.IO
 #if UNITY_OPENHARMONY && !UNITY_EDITOR
                     if (touch.began)
                     {
-                        _timing.AddPress(UnityEngine.Time.realtimeSinceStartupAsDouble - touch.startTime, DateTime.Now);
+                        _timing.AddPress(UnityEngine.Time.realtimeSinceStartupAsDouble - GetEventSeconds(touch.startTime), DateTime.Now);
                     }
 #endif
                     _state.AddPointer(touch.touchId, touch.screenPosition,
@@ -88,7 +88,20 @@ namespace MajdataPlay.IO
             {
                 return 0;
             }
-            return InputClock.TryFromRuntime(eventTime, 0, sampleTicks, out var ticks) ? ticks : 0;
+            return InputClock.TryFromRuntime(GetEventSeconds(eventTime), 0, sampleTicks, out var ticks) ? ticks : 0;
+        }
+
+        /// <summary>Gets the time of a touch event in input-system runtime seconds on every platform.</summary>
+        /// <param name="eventTime">The time that the input system reports.</param>
+        /// <returns>The time in seconds.</returns>
+        private static double GetEventSeconds(double eventTime)
+        {
+#if UNITY_OPENHARMONY && !UNITY_EDITOR
+            // The timestamps of the input clock count from the zero of the monotonic system clock on this platform.
+            return ScaledTouchTime.Correct(eventTime, UnityEngine.Time.realtimeSinceStartupAsDouble, InputClock.ToSeconds(InputClock.Now));
+#else
+            return eventTime;
+#endif
         }
 
         /// <summary>Gets the individual pointer clicks for an outer button in the current frame.</summary>
