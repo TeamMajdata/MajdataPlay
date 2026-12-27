@@ -1,5 +1,4 @@
 using System;
-using System.IO;
 
 #nullable enable
 namespace MajdataPlay.Recording
@@ -15,7 +14,10 @@ namespace MajdataPlay.Recording
         /// <returns>The title, as long as the file name without its extension.</returns>
         public static string FromFileName(string fileName)
         {
-            var characters = Path.GetFileNameWithoutExtension(fileName).ToCharArray();
+            // Path would treat rejected characters such as ':' as separators on some platforms.
+            var extensionStart = fileName.LastIndexOf('.');
+            var length = extensionStart < 0 ? fileName.Length : extensionStart;
+            var characters = fileName.ToCharArray(0, length);
             for (var i = 0; i < characters.Length; i++)
             {
                 if (InvalidCharacters.IndexOf(characters[i], StringComparison.Ordinal) >= 0)

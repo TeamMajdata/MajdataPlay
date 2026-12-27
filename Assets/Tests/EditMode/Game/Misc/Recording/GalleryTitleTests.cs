@@ -14,6 +14,7 @@ namespace MajdataPlay.Tests.Game.Misc.Recording
         [TestCase("曲名 [DX].v2_2026.mkv", "曲名 _DX_.v2_2026")]
         [TestCase("Don't {stop}`_1.mp4", "Don_t _stop___1")]
         [TestCase("a:b*c?d\"e<f>g|h_1.mp4", "a_b_c_d_e_f_g_h_1")]
+        [TestCase("a/b\\c", "a_b_c")]
         public void FromFileName_ReplacesRejectedCharacters(string fileName, string expected)
         {
             Assert.That(GalleryTitle.FromFileName(fileName), Is.EqualTo(expected));
