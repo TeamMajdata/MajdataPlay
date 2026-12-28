@@ -2,13 +2,13 @@
 <package xmlns="http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd">
   <metadata>
     <id>TeamMajdata.MajdataNet.Client</id>
-    <version>1.0.7-playback.1</version>
+    <version>1.0.7-playback.2</version>
     <authors>TeamMajdata</authors>
     <license type="file">LICENSE</license>
     <licenseUrl>https://aka.ms/deprecateLicenseUrl</licenseUrl>
     <readme>README.md</readme>
     <description>Typed HTTP client for the MajdataNET API, including game, organizer and administrator operations.</description>
-    <repository type="git" url="https://github.com/TeamMajdata/MajdataNet.Client" commit="094e987f9e02b7e03e137521a6846d54a1d3f265" />
+    <repository type="git" url="https://github.com/TeamMajdata/MajdataNet.Client" commit="e636d9d802241f010ec029dfcd4a49e02be00eca" />
     <dependencies>
       <group targetFramework=".NETStandard2.1">
         <dependency id="System.Text.Json" version="10.0.16" exclude="Build,Analyzers" />

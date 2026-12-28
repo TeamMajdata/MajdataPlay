@@ -1652,6 +1652,11 @@
             <param name="record">The recording to validate.</param>
             <returns>The first error, or null for a valid recording.</returns>
         </member>
+        <member name="M:MajdataNet.Client.Internal.PlaybackValidation.HasValidLeads(MajdataNet.Client.Models.PlaybackSpawnLead[])">
+            <summary>Checks the effective timing data shared by notes at each chart multiplier.</summary>
+            <param name="leads">The sparse per-multiplier timing entries.</param>
+            <returns>True if all multipliers are unique and their leads are valid.</returns>
+        </member>
         <member name="M:MajdataNet.Client.Internal.PlaybackValidation.HasValidMaps(MajdataNet.Client.Models.PlaybackRandomMap[])">
             <summary>Checks changes of random placement in chart order, including the initial mapping.</summary>
             <param name="maps">The supplied placement maps.</param>
@@ -2222,6 +2227,16 @@
             </summary>
         </member>
         <member name="P:MajdataNet.Client.Internal.ProtocolJsonContext.PlaybackSettings">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:MajdataNet.Client.Internal.ProtocolJsonContext.PlaybackSpawnLead">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:MajdataNet.Client.Internal.ProtocolJsonContext.PlaybackSpawnLeadArray">
             <summary>
             Defines the source generated JSON serialization contract metadata for a given type.
             </summary>
@@ -4104,6 +4119,12 @@
         <member name="F:MajdataNet.Client.Models.PlaybackRecord.MaxRandomMaps">
             <summary>The maximum number of randomized placement maps in one play.</summary>
         </member>
+        <member name="F:MajdataNet.Client.Models.PlaybackRecord.MaxSpawnLeads">
+            <summary>The maximum number of distinct chart multipliers with recorded spawn timings.</summary>
+        </member>
+        <member name="F:MajdataNet.Client.Models.PlaybackRecord.MaxPoolCapacity">
+            <summary>The maximum simultaneous capacity of an individual note pool.</summary>
+        </member>
         <member name="F:MajdataNet.Client.Models.PlaybackRecord.MaxSeconds">
             <summary>The maximum absolute time or offset in seconds.</summary>
         </member>
@@ -4155,11 +4176,36 @@
         <member name="P:MajdataNet.Client.Models.PlaybackSettings.ButtonRingForTouch">
             <summary>Gets or sets whether outer buttons can activate the corresponding touch sensors.</summary>
         </member>
+        <member name="P:MajdataNet.Client.Models.PlaybackSettings.UnfoldSlides">
+            <summary>Gets or sets whether slides keep their original loading order without folding.</summary>
+        </member>
+        <member name="P:MajdataNet.Client.Models.PlaybackSettings.PoolCapacities">
+            <summary>Gets or sets the tap, hold, touch and touch hold pool limits, or null for 96, 96, 64 and 64.</summary>
+        </member>
+        <member name="P:MajdataNet.Client.Models.PlaybackSettings.SpawnLeads">
+            <summary>Gets or sets the chart's effective spawn leads, or null for standard timing.</summary>
+        </member>
         <member name="P:MajdataNet.Client.Models.PlaybackSettings.RandomMaps">
             <summary>Gets or sets chart placement maps after reflection and rotation, or null for normal placement.</summary>
         </member>
         <member name="P:MajdataNet.Client.Models.PlaybackSettings.ContinuousSlidePath">
             <summary>Gets or sets whether connected slides use the continuous path judgment rules.</summary>
+        </member>
+        <member name="T:MajdataNet.Client.Models.PlaybackSpawnLead">
+            <summary>Specifies the loader's admission times for a single chart HS multiplier.</summary>
+            <remarks>Only the note categories used at this multiplier need an entry.</remarks>
+        </member>
+        <member name="P:MajdataNet.Client.Models.PlaybackSpawnLead.Hs">
+            <summary>Gets or sets the nonzero signed chart multiplier, before player settings.</summary>
+        </member>
+        <member name="P:MajdataNet.Client.Models.PlaybackSpawnLead.RingSec">
+            <summary>Gets or sets the ring lead in seconds, before the minimum for pooled notes.</summary>
+        </member>
+        <member name="P:MajdataNet.Client.Models.PlaybackSpawnLead.TouchSec">
+            <summary>Gets or sets the touch lead in seconds, or zero for immediate admission.</summary>
+        </member>
+        <member name="P:MajdataNet.Client.Models.PlaybackSpawnLead.SlideSec">
+            <summary>Gets or sets the signed fade-in lead for slide heads and paths in seconds.</summary>
         </member>
         <member name="T:MajdataNet.Client.Models.PlayerRating">
             <summary>The player rating and the individual scores used for the calculation.</summary>

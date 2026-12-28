@@ -303,6 +303,7 @@ namespace MajdataPlay.Scenes.Game
             }
 
 
+            recorder?.RecordPools(USERSETTING_NOTE_FOLDING, MajEnv.SystemSettings.Debug);
             await _objectCounter.CountNoteSumAsync(maiChart);
 
             NoteCount = _objectCounter.TapSum +
@@ -345,6 +346,10 @@ namespace MajdataPlay.Scenes.Game
                         var note = foldedNote.Note;
                         try
                         {
+                            if (recorder is not null)
+                            {
+                                RecordSpawnLead(recorder, timing.HSpeed, note.Type);
+                            }
                             switch (note.Type)
                             {
                                 case SimaiNoteType.Tap:
@@ -549,6 +554,50 @@ namespace MajdataPlay.Scenes.Game
                 return null;
             }
         }
+        /// <summary>Captures the constants that determine the order of simultaneous input consumers.</summary>
+        /// <param name="recorder">The current play's recorder.</param>
+        /// <param name="hs">The signed multiplier from the chart.</param>
+        /// <param name="type">The note category to record.</param>
+        private void RecordSpawnLead(IORecorder recorder, float hs, SimaiNoteType type)
+        {
+            if (hs == 0)
+            {
+                return;
+            }
+            if (type is SimaiNoteType.Touch or SimaiNoteType.TouchHold)
+            {
+                recorder.RecordSpawnLead(hs, touch: TouchDuration(TouchSpeed * Math.Abs(hs)));
+                return;
+            }
+            var speed = NoteSpeed * hs;
+            recorder.RecordSpawnLead(hs, -RingAppearDiff(speed), slide: type == SimaiNoteType.Slide ? -SlideFadeDiff(speed) : null);
+        }
+
+        /// <summary>Returns the signed ring appearance offset before clamping it for pooled notes.</summary>
+        /// <param name="speed">The effective signed ring speed.</param>
+        /// <returns>The offset relative to the note timing in seconds.</returns>
+        private static float RingAppearDiff(float speed)
+        {
+            var scaleRate = MajEnv.UserSettings.Game.NoteAppearRate;
+            return (-(1 - (scaleRate * 1.225f)) - (4.8f * scaleRate)) / (Math.Abs(speed) * scaleRate);
+        }
+
+        /// <summary>Returns the signed fade-in offset shared by slide heads and paths.</summary>
+        /// <param name="speed">The effective signed ring speed.</param>
+        /// <returns>The offset relative to the note timing in seconds.</returns>
+        private static float SlideFadeDiff(float speed)
+        {
+            return (-3.926913f / speed) + MajEnv.UserSettings.Game.SlideFadeInOffset;
+        }
+
+        /// <summary>Computes the approach duration shared by touches and touch holds.</summary>
+        /// <param name="speed">The effective touch speed.</param>
+        /// <returns>The duration in seconds.</returns>
+        private static float TouchDuration(float speed)
+        {
+            return 3.209385682f * Mathf.Pow(speed, -0.9549621752f);
+        }
+
         TapPoolingInfo CreateTap(in SimaiNote note, in SimaiTimingPoint timing)
         {
             try
@@ -556,8 +605,7 @@ namespace MajdataPlay.Scenes.Game
                 var startPos = note.StartPosition;
                 var noteTiming = (float)timing.Timing;
                 var speed = NoteSpeed * timing.HSpeed;
-                var scaleRate = MajEnv.UserSettings.Game.NoteAppearRate;
-                var appearDiff = (-(1 - (scaleRate * 1.225f)) - (4.8f * scaleRate)) / (Math.Abs(speed) * scaleRate);
+                var appearDiff = RingAppearDiff(speed);
                 var appearTiming = Math.Min(noteTiming + appearDiff, noteTiming - 0.15f);
                 var sortOrder = _noteSortOrder;
                 var isMine = note.IsMine;
@@ -608,8 +656,7 @@ namespace MajdataPlay.Scenes.Game
                 var startPos = note.StartPosition;
                 var noteTiming = (float)timing.Timing;
                 var speed = Math.Abs(NoteSpeed * timing.HSpeed);
-                var scaleRate = MajEnv.UserSettings.Game.NoteAppearRate;
-                var appearDiff = (-(1 - (scaleRate * 1.225f)) - (4.8f * scaleRate)) / (speed * scaleRate);
+                var appearDiff = RingAppearDiff(speed);
                 var appearTiming = Math.Min(noteTiming + appearDiff, noteTiming - 0.15f);
                 var sortOrder = _noteSortOrder;
                 var isMine = note.IsMine;
@@ -670,9 +717,8 @@ namespace MajdataPlay.Scenes.Game
             {
                 var noteTiming = (float)timing.Timing;
                 var speed = NoteSpeed * timing.HSpeed;
-                var scaleRate = MajEnv.UserSettings.Game.NoteAppearRate;
-                var slideFadeInTiming = (-3.926913f / speed) + MajEnv.UserSettings.Game.SlideFadeInOffset + (float)timing.Timing;
-                var appearDiff = (-(1 - (scaleRate * 1.225f)) - (4.8f * scaleRate)) / (Math.Abs(speed) * scaleRate);
+                var slideFadeInTiming = SlideFadeDiff(speed) + (float)timing.Timing;
+                var appearDiff = RingAppearDiff(speed);
                 var appearTiming = Math.Min(noteTiming + appearDiff, noteTiming - 0.15f);
                 var sortOrder = _noteSortOrder;
                 var isMine = head.IsMine;
@@ -747,7 +793,7 @@ namespace MajdataPlay.Scenes.Game
                 var speed = TouchSpeed * Math.Abs(timing.HSpeed);
                 var isFirework = note.IsHanabi;
                 var noteSortOrder = _touchSortOrder;
-                var moveDuration = 3.209385682f * Mathf.Pow(speed, -0.9549621752f);
+                var moveDuration = TouchDuration(speed);
                 var appearTiming = Math.Min(noteTiming - moveDuration, noteTiming - 0.15f);
                 if (appearTiming < -5f && _gpManager is not null)
                 {
@@ -812,7 +858,7 @@ namespace MajdataPlay.Scenes.Game
                 var isBreak = note.IsBreak;
                 var isMine = note.IsMine;
                 var isEach = NoteCreateHelper.IsEachNote(note, timing.Notes);
-                var moveDuration = 3.209385682f * Mathf.Pow(speed, -0.9549621752f);
+                var moveDuration = TouchDuration(speed);
                 var appearTiming = Math.Min(noteTiming - moveDuration, noteTiming - 0.15f);
                 var noteSortOrder = _touchSortOrder;
                 if (appearTiming < -5f && _gpManager is not null)
@@ -1214,9 +1260,8 @@ namespace MajdataPlay.Scenes.Game
         void AddSlideToQueue<T>(SimaiTimingPoint timing, T SliCompo) where T : SlideBase
         {
             var speed = NoteSpeed * timing.HSpeed;
-            var scaleRate = MajEnv.UserSettings.Game.NoteAppearRate;
-            var slideFadeInTiming = Math.Max((-3.926913f / speed) + MajEnv.UserSettings.Game.SlideFadeInOffset + (float)timing.Timing, -5f);
-            var appearDiff = (-(1 - (scaleRate * 1.225f)) - (4.8f * scaleRate)) / (Math.Abs(speed) * scaleRate);
+            var slideFadeInTiming = Math.Max(SlideFadeDiff(speed) + (float)timing.Timing, -5f);
+            var appearDiff = RingAppearDiff(speed);
             var appearTiming = (float)timing.Timing + appearDiff;
             _slideQueueInfos.Add(new()
             {

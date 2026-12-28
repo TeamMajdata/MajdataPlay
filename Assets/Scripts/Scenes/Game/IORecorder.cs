@@ -43,6 +43,9 @@ namespace MajdataPlay.Scenes.Game
         /// <summary>The actual random mapping changes, allocated only for randomized charts.</summary>
         private List<PlaybackRandomMap>? _randomMaps;
 
+        /// <summary>Effective admission leads shared by all notes at the same chart multiplier.</summary>
+        private Dictionary<float, PlaybackSpawnLead>? _spawnLeads;
+
         /// <summary>The completed recording shared by all score reads and submission attempts.</summary>
         private PlaybackRecord? _result;
 
@@ -70,6 +73,69 @@ namespace MajdataPlay.Scenes.Game
             var changesChart = mods.PlaybackSpeed != 1f || mods.AllBreak || mods.AllEx || mods.AllTouch;
             var manualPlay = mods.AutoPlay == AutoplayModeOption.Disable && mods.JudgeStyle == JudgeStyleOption.DEFAULT;
             return isRegularOnlinePlay && !changesChart && manualPlay;
+        }
+
+        /// <summary>Captures the loading order and capacities used before any note receives input.</summary>
+        /// <param name="foldSlides">Whether the loader groups matching slides after other notes.</param>
+        /// <param name="options">The configuration used by the pool manager.</param>
+        internal void RecordPools(bool foldSlides, DebugOptions options)
+        {
+            if (_frames is null)
+            {
+                return;
+            }
+            _settings.UnfoldSlides = !foldSlides;
+            var limits = new[] { options.TapPoolCapacity, options.HoldPoolCapacity, options.TouchPoolCapacity, options.TouchHoldPoolCapacity };
+            for (var i = 0; i < limits.Length; i++)
+            {
+                limits[i] = Math.Max(0, limits[i]);
+                if (limits[i] > PlaybackRecord.MaxPoolCapacity)
+                {
+                    Abandon("a note pool exceeds the supported capacity");
+                    return;
+                }
+            }
+            if (limits[0] != 96 || limits[1] != 96 || limits[2] != 64 || limits[3] != 64)
+            {
+                _settings.PoolCapacities = limits;
+            }
+        }
+
+        /// <summary>Records one category's precomputed lead at a chart multiplier, without any player speed settings.</summary>
+        /// <param name="hs">The signed chart HS. Zero means immediate admission for all notes.</param>
+        /// <param name="ring">The ring appearance lead before applying the pooled minimum, in seconds.</param>
+        /// <param name="touch">The duration of the touch approach in seconds.</param>
+        /// <param name="slide">The signed fade-in lead for the star and slide, in seconds.</param>
+        internal void RecordSpawnLead(float hs, float? ring = null, float? touch = null, float? slide = null)
+        {
+            if (_frames is null || hs == 0)
+            {
+                return;
+            }
+            if (touch == float.PositiveInfinity)
+            {
+                touch = 0;
+            }
+            if (!float.IsFinite(hs) || (ring is null && (touch is null || slide is not null))
+                || !IsTime(ring ?? 0) || !IsTime(touch ?? 0) || touch < 0 || !IsTime(slide ?? 0))
+            {
+                Abandon("a note admission time is invalid");
+                return;
+            }
+            _spawnLeads ??= new Dictionary<float, PlaybackSpawnLead>();
+            if (!_spawnLeads.TryGetValue(hs, out var lead))
+            {
+                if (_spawnLeads.Count >= PlaybackRecord.MaxSpawnLeads)
+                {
+                    Abandon("the chart has too many distinct HS values");
+                    return;
+                }
+                lead = new PlaybackSpawnLead { Hs = hs };
+                _spawnLeads.Add(hs, lead);
+            }
+            lead.RingSec ??= ring;
+            lead.TouchSec ??= touch;
+            lead.SlideSec ??= slide;
         }
 
         /// <summary>Copies a random placement table when the loader starts using it.</summary>
@@ -145,6 +211,11 @@ namespace MajdataPlay.Scenes.Game
         {
             if (_frames is { Count: > 0 } frames && _records is { } records)
             {
+                if (_spawnLeads is not null)
+                {
+                    _settings.SpawnLeads = new PlaybackSpawnLead[_spawnLeads.Count];
+                    _spawnLeads.Values.CopyTo(_settings.SpawnLeads, 0);
+                }
                 _settings.RandomMaps = _randomMaps?.ToArray();
                 _result = new PlaybackRecord
                 {
@@ -157,6 +228,7 @@ namespace MajdataPlay.Scenes.Game
             _frames = null;
             _records = null;
             _randomMaps = null;
+            _spawnLeads = null;
             return _result;
         }
 
@@ -229,6 +301,7 @@ namespace MajdataPlay.Scenes.Game
             _frames = null;
             _records = null;
             _randomMaps = null;
+            _spawnLeads = null;
             MajDebug.LogWarning(nameof(IORecorder), $"The input recording of this play was discarded: {reason}");
         }
     }

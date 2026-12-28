@@ -290,6 +290,44 @@ namespace MajdataPlay.Tests.Game.GamePlay.Manager
             Assert.That(_recorder.Finish(), Is.Null);
         }
 
+        /// <summary>Checks sparse timing entries, shared HS values and nonstandard pool limits.</summary>
+        [Test]
+        public void RecordSpawnLead_CombinesOnlyTheCategoriesInUse()
+        {
+            _recorder.RecordPools(false, new DebugOptions { TapPoolCapacity = 4, HoldPoolCapacity = 1 });
+            _recorder.RecordSpawnLead(1, ring: 0.5f);
+            _recorder.RecordSpawnLead(0, ring: float.PositiveInfinity);
+            _recorder.RecordSpawnLead(-1, touch: float.PositiveInfinity);
+            _recorder.RecordSpawnLead(1, touch: 0.75f);
+            _recorder.RecordSpawnLead(1, ring: 0.5f, slide: -0.25f);
+            Step(0f);
+            var settings = Finish().Settings;
+            Assert.That(settings.UnfoldSlides, Is.True);
+            Assert.That(settings.PoolCapacities, Is.EqualTo(new[] { 4, 1, 64, 64 }));
+            Assert.That(settings.SpawnLeads, Has.Length.EqualTo(2));
+            var shared = settings.SpawnLeads!.Single(x => x.Hs == 1);
+            Assert.That(shared.RingSec, Is.EqualTo(0.5f));
+            Assert.That(shared.TouchSec, Is.EqualTo(0.75f));
+            Assert.That(shared.SlideSec, Is.EqualTo(-0.25f));
+            var reverse = settings.SpawnLeads!.Single(x => x.Hs == -1);
+            Assert.That(reverse.RingSec, Is.Null);
+            Assert.That(reverse.TouchSec, Is.Zero);
+            Assert.That(reverse.SlideSec, Is.Null);
+        }
+
+        /// <summary>Invalid load-time settings must never prevent sending the score itself.</summary>
+        [Test]
+        public void RecordSpawnLead_InvalidValuesDiscardThePlayback()
+        {
+            _recorder.RecordSpawnLead(1, ring: float.NaN);
+            Step(0f);
+            Assert.That(_recorder.Finish(), Is.Null);
+            var recorder = new IORecorder(new PlaybackSettings());
+            recorder.RecordPools(true, new DebugOptions { TouchPoolCapacity = PlaybackRecord.MaxPoolCapacity + 1 });
+            recorder.Record(_buttons, _sensors, _clicks.AsReadOnly(), _clock, 0);
+            Assert.That(recorder.Finish(), Is.Null);
+        }
+
         /// <summary>Snapshots the actual sensor permutations at the point where each one takes effect.</summary>
         [Test]
         public void RecordRandomMap_CopiesMappingsFromTheLoader()

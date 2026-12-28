@@ -65,6 +65,13 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
                 Assert.That(rig.Counter.JudgeStats.HoldCriticalCount, Is.EqualTo(1));
                 Assert.That(rig.Counter.JudgeStats.BreakCriticalCount, Is.EqualTo(1));
                 var playback = recorder.Finish()!;
+                Assert.That(playback.Settings.PoolCapacities, Is.EqualTo(new[] { 4, 2, 0, 0 }));
+                Assert.That(playback.Settings.SpawnLeads, Has.Length.EqualTo(1));
+                var lead = playback.Settings.SpawnLeads![0];
+                Assert.That(lead.Hs, Is.EqualTo(1f));
+                Assert.That(lead.RingSec, Is.GreaterThan(0f));
+                Assert.That(lead.TouchSec, Is.Null);
+                Assert.That(lead.SlideSec, Is.Null);
                 Assert.That(playback.Frames.Length, Is.EqualTo(65));
                 Assert.That(playback.Frames[17].Time, Is.EqualTo(1.0625f));
                 Assert.That(playback.Frames[17].Delta, Is.EqualTo(0.06f));
