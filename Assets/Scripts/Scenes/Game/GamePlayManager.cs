@@ -936,6 +936,28 @@ namespace MajdataPlay.Scenes.Game
             _noteEffectPool.Init();
             await UniTask.Yield();
         }
+        /// <summary>Starts a track without pre-roll and anchors the clock at the actual play request.</summary>
+        /// <param name="startSec">The source position at the end of the lead-in, in seconds.</param>
+        private void CompleteMusicLeadIn(float startSec)
+        {
+            // A pre-rolled track is already running. Keep its clock anchor even when the first heard
+            // position is not available yet.
+            if (_hasPreRollMusic)
+            {
+                return;
+            }
+
+            _audioSample!.Volume = 0;
+            _audioSample.CurrentSec = startSec;
+            _musicPlaybackStartedAt = _timer.ElapsedSeconds;
+            _audioSample.Play();
+            _noteAudioManager.SeekAnswerTrack(startSec, PlaybackSpeed);
+            _noteAudioManager.PlayAnswerTrack();
+            _audioStartTime = _timer.ElapsedSecondsAsFloat - _audioTrackStartAt;
+            _gameClock.Clear();
+            _musicTimeMap.Clear();
+        }
+
         private async UniTask PrepareToPlay()
         {
             if (_audioSample is null)
@@ -1160,24 +1182,7 @@ namespace MajdataPlay.Scenes.Game
                 MajDebug.LogDebug("Video wait loop exited");
             });
             _bgManager.SetBrightness(1 - _userSettings.Game.BackgroundDim);
-            if (!_hasPreRollMusic)
-            {
-                _audioSample.Volume = 0;
-                _audioSample.CurrentSec = startSec;
-                _musicPlaybackStartedAt = _timer.ElapsedSeconds;
-                _audioSample.Play();
-                _noteAudioManager.SeekAnswerTrack(startSec, PlaybackSpeed);
-                _noteAudioManager.PlayAnswerTrack();
-            }
-            // The pre-roll path started the answer track together with the music at the beginning of the lead-in.
-
-            _audioStartTime = _timer.ElapsedSecondsAsFloat - _audioTrackStartAt;
-            if (!_hasPreRollMusic)
-            {
-                // The pre-roll already locked the clock while the silence played; keep that lock across chart zero.
-                _gameClock.Clear();
-                _musicTimeMap.Clear();
-            }
+            CompleteMusicLeadIn(startSec);
             MajDebug.LogInfo($"Chart playback speed: {PlaybackSpeed}x");
             _bgInfoHeaderAnim.SetTrigger("fadeIn");
             if (IsPracticeMode)
@@ -1684,6 +1689,14 @@ namespace MajdataPlay.Scenes.Game
                             else if (_gameClock.IsInitialized)
                             {
                                 _thisFrameSec = (float)_gameClock.Tick(elapsedSeconds, 0, false);
+                            }
+                            else if (!_hasPreRollMusic && _audioSample is UnityAudioSample)
+                            {
+                                // Unity starts playback in LastPostLateUpdate. Do not cross the start before
+                                // playback or fall behind it when converting the new anchor to a float.
+                                _thisFrameSec = _musicPlaybackStartedAt.HasValue
+                                    ? MathF.Max(fallbackTime, _audioTrackStartAt)
+                                    : MathF.Min(fallbackTime, _audioTrackStartAt);
                             }
                             else
                             {

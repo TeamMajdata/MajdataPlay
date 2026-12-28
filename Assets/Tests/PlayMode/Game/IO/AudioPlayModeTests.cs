@@ -2,7 +2,12 @@ using System;
 using System.Collections;
 using System.IO;
 using Cysharp.Threading.Tasks;
+using MajdataPlay.FFmpeg;
 using MajdataPlay.IO;
+using MajdataPlay.Scenes.Game;
+using MajdataPlay.Scenes.Game.Notes.Controllers;
+using MajdataPlay.Timer;
+using PlaybackSettings = MajdataNet.Client.Models.PlaybackSettings;
 using MajdataPlay.IO.Storage;
 using MajdataPlay.Settings;
 using NUnit.Framework;
@@ -126,6 +131,78 @@ namespace MajdataPlay.Tests.Game.IO.PlayMode
                 Assert.That(host.GetComponent<AudioSource>() == null, Is.True);
                 Assert.That(clip == null, Is.True);
                 Assert.Throws<ObjectDisposedException>(() => sample.Stop());
+            });
+        }
+
+        /// <summary>Checks a frame that crosses chart zero before the source is started in late update.</summary>
+        /// <param name="preRoll">Whether the source is already running without a heard-position reference.</param>
+        /// <param name="nextMs">The interval from the late start to the next frame, in milliseconds.</param>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator LeadIn_KeepsFramesAcrossChartZero([Values] bool preRoll, [Values(0, 8)] int nextMs)
+        {
+            return UniTask.ToCoroutine(async () =>
+            {
+                var host = _objects.Create("SilentAudio");
+                var clip = AudioClip.Create("Silent", 44100, 1, 44100, false);
+                await using var sample = new UnityAudioSample(clip, host);
+                PrivateMember.SetProperty(sample, nameof(AudioSampleWrap.CanSeek), true);
+                Assert.That(AudioManager.TryCreatePreRollMusic(sample, 1), Is.Null);
+                var services = _objects.Create("Services");
+                services.SetActive(false);
+                var manager = services.AddComponent<GamePlayManager>();
+                var background = services.AddComponent<BGManager>();
+                PrivateMember.SetField(background, "_videoPlayer", services.GetComponent<FFmpegVideoPlayer>());
+                PrivateMember.SetField(manager, "_bgManager", background);
+                PrivateMember.SetField(manager, "_noteAudioManager", services.AddComponent<NoteAudioManager>());
+                PrivateMember.SetField(manager, "_audioSample", preRoll ? AudioSampleWrap.Empty : sample);
+                PrivateMember.SetField(manager, "_audioStartTime", 1f);
+                PrivateMember.SetField(manager, "_hasPreRollMusic", preRoll);
+                PrivateMember.SetProperty(manager, nameof(GamePlayManager.State), GamePlayStatus.Running);
+                PrivateMember.SetProperty(manager, nameof(GamePlayManager.ModInfo), new GameModInfo(new ModOptions(), new GameOptions()));
+
+                var original = MajTimeline.TimeProvider;
+                var clock = new UnityTimeProvider();
+                var recorder = new IORecorder(new PlaybackSettings());
+                var buttons = new SwitchStatus[InputClickFrame.ButtonCount];
+                var sensors = new SwitchStatus[InputClickFrame.SensorCount];
+                var clicks = new InputClickFrame();
+                void Step(int timeMs)
+                {
+                    var ticks = timeMs * TimeSpan.TicksPerMillisecond;
+                    var delta = (float)((ticks - clock.Ticks) / (double)TimeSpan.TicksPerSecond);
+                    PrivateMember.SetProperty(clock, nameof(UnityTimeProvider.Ticks), ticks);
+                    PrivateMember.Invoke(manager, "AudioTimeUpdate", 0L, 0L);
+                    recorder.Record(buttons, sensors, clicks.AsReadOnly(), manager, delta);
+                    clicks.Clear();
+                }
+                try
+                {
+                    MajTimeline.TimeProvider = clock;
+                    PrivateMember.SetField(manager, "_timer", MajTimeline.CreateTimer());
+                    Step(987);
+                    buttons[0] = SwitchStatus.On;
+                    clicks.GetButtonBuffer(0).Add(0);
+                    Step(1018);
+                    PrivateMember.Invoke(manager, "CompleteMusicLeadIn", 0f);
+                    buttons[0] = SwitchStatus.Off;
+                    Step(1018 + nextMs);
+                }
+                finally
+                {
+                    MajTimeline.TimeProvider = original;
+                }
+
+                var recording = recorder.Finish();
+                Assert.That(recording, Is.Not.Null);
+                Assert.That(recording!.Frames, Has.Length.EqualTo(3));
+                Assert.That(recording.Frames[0].Time, Is.EqualTo(-0.013f).Within(1e-6f));
+                var atStart = preRoll ? 0.018f : 0f;
+                Assert.That(recording.Frames[1].Time, Is.EqualTo(atStart).Within(1e-6f));
+                Assert.That(recording.Frames[2].Time, Is.EqualTo(atStart + nextMs / 1000f).Within(1e-6f));
+                Assert.That(recording.Records, Has.Length.EqualTo(2));
+                Assert.That(recording.Records[0].FrameIndex, Is.EqualTo(1));
+                Assert.That(recording.Records[1].FrameIndex, Is.EqualTo(2));
             });
         }
 
