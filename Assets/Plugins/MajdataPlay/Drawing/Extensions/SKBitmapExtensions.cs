@@ -11,7 +11,8 @@ namespace MajdataPlay.Drawing
     {
         /// <summary>
         /// Creates a clamped, trilinear RGBA32 texture with a full box-filtered mipmap chain. Call on the main thread;
-        /// to keep conversion off it, build a <see cref="TextureData"/> on a worker thread instead.
+        /// to keep conversion off it, build a <see cref="TextureData"/> on a worker thread and upload it with
+        /// <see cref="TextureData.ToTexture2DAsync"/> instead.
         /// </summary>
         /// <param name="bitmap">The source bitmap in Skia's top-down row order.</param>
         /// <param name="markNonReadable">Whether to release the texture's CPU copy after upload.</param>
@@ -26,7 +27,8 @@ namespace MajdataPlay.Drawing
 
         /// <summary>
         /// Creates a clamped RGBA32 texture, trilinear with a full box-filtered mipmap chain or bilinear without one.
-        /// Call on the main thread; to keep conversion off it, build a <see cref="TextureData"/> on a worker thread instead.
+        /// Call on the main thread; to keep conversion off it, build a <see cref="TextureData"/> on a worker thread and
+        /// upload it with <see cref="TextureData.ToTexture2DAsync"/> instead.
         /// </summary>
         /// <param name="bitmap">The source bitmap in Skia's top-down row order.</param>
         /// <param name="markNonReadable">Whether to release the texture's CPU copy after upload.</param>

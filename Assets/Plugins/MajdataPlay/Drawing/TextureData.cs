@@ -1,17 +1,19 @@
+using Cysharp.Threading.Tasks;
 using SkiaSharp;
 using System;
 using System.Runtime.InteropServices;
 using Unity.Collections;
+using Unity.Collections.LowLevel.Unsafe;
+using Unity.Jobs;
 using UnityEngine;
 
 #nullable enable
 namespace MajdataPlay.Drawing
 {
     /// <summary>
-    /// Owns the pixels of one texture prepared for upload: straight-alpha RGBA32 in Unity's bottom-up row order,
-    /// optionally followed by a box-filtered mipmap chain, in native memory. Creating it calls no Unity API, so
-    /// decoding, conversion and mipmap generation can run on any thread; only <see cref="ToTexture2D"/> needs the
-    /// main thread.
+    /// Owns the decoded pixels of one texture as straight-alpha RGBA32 in native memory. Creating it calls no Unity API,
+    /// so decoding and conversion can run on any thread; only <see cref="ToTexture2D"/> and
+    /// <see cref="ToTexture2DAsync"/> need the main thread.
     /// </summary>
     /// <remarks>
     /// Instances are not thread-safe: hand one to the main thread only after the creating thread is done with it.
@@ -24,9 +26,10 @@ namespace MajdataPlay.Drawing
         const int BYTES_PER_PIXEL = 4;
 
         /// <summary>
-        /// Holds the base level followed by the smaller mipmap levels, each in bottom-up row order.
+        /// Holds the pixels in Skia's top-down row order without row padding. <see cref="TextureLevelsJob"/> flips them
+        /// and builds the mipmap chain in the texture's own memory, so no second copy is kept here.
         /// </summary>
-        NativeArray<byte> _pixels;
+        NativeArray<uint> _pixels;
 
         /// <summary>
         /// Holds whether the native storage has been released.
@@ -44,7 +47,7 @@ namespace MajdataPlay.Drawing
         public int Height { get; }
 
         /// <summary>
-        /// Gets the number of levels stored, including the base level.
+        /// Gets the number of levels the texture gets, including the base level.
         /// </summary>
         public int MipCount { get; }
 
@@ -54,12 +57,18 @@ namespace MajdataPlay.Drawing
         public bool HasMipChain { get; }
 
         /// <summary>
-        /// Allocates uninitialized storage for an image and its optional mipmap chain.
+        /// Gets the Skia description of <see cref="_pixels"/>: straight alpha and no colour-space conversion, as
+        /// <see cref="DecodedImage"/> does.
+        /// </summary>
+        private SKImageInfo PixelInfo => new(Width, Height, SKColorType.Rgba8888, SKAlphaType.Unpremul);
+
+        /// <summary>
+        /// Allocates uninitialized storage for an image.
         /// </summary>
         /// <param name="width">The base level width.</param>
         /// <param name="height">The base level height.</param>
-        /// <param name="generateMipmaps">Whether to reserve a full mipmap chain.</param>
-        /// <exception cref="ArgumentOutOfRangeException">The image does not fit in one buffer.</exception>
+        /// <param name="generateMipmaps">Whether the texture gets a full mipmap chain.</param>
+        /// <exception cref="ArgumentOutOfRangeException">The texture does not fit in one buffer.</exception>
         TextureData(int width, int height, bool generateMipmaps)
         {
             Width = width;
@@ -71,117 +80,138 @@ namespace MajdataPlay.Drawing
             {
                 throw new ArgumentOutOfRangeException(nameof(width), $"A {width}x{height} texture does not fit in one buffer.");
             }
-            _pixels = new NativeArray<byte>((int)totalBytes, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
+            _pixels = new NativeArray<uint>(width * height, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
         }
 
         /// <summary>
-        /// Decodes an encoded image (PNG, JPEG, WebP, ...) straight into RGBA32 and builds the requested levels.
-        /// Safe to call off the main thread.
+        /// Decodes an encoded image (PNG, JPEG, WebP, ...) straight into RGBA32. Safe to call off the main thread.
         /// </summary>
         /// <param name="encoded">The encoded image bytes.</param>
-        /// <param name="generateMipmaps">Whether to build a full box-filtered mipmap chain.</param>
-        /// <returns>The prepared pixels, owned by the caller.</returns>
+        /// <param name="generateMipmaps">Whether the texture gets a full box-filtered mipmap chain.</param>
+        /// <returns>The decoded pixels, owned by the caller.</returns>
         /// <exception cref="ArgumentException">The bytes are empty, not a supported image or corrupt.</exception>
         /// <exception cref="ArgumentOutOfRangeException">The image does not fit in one buffer.</exception>
-        /// <exception cref="OutOfMemoryException">The decoded pixels could not be allocated.</exception>
-        public static TextureData Decode(ReadOnlySpan<byte> encoded, bool generateMipmaps)
+        public static unsafe TextureData Decode(ReadOnlySpan<byte> encoded, bool generateMipmaps)
         {
             if (encoded.IsEmpty)
             {
                 throw new ArgumentException("The encoded image is empty.", nameof(encoded));
             }
-            // SKCodec and SKBitmap skip SkiaSharp's handle registry, so only this SKData takes its lock.
-            using var data = SKData.CreateCopy(encoded);
-            using var codec = SKCodec.Create(data) ?? throw new ArgumentException("The data is not an image format Skia can decode.", nameof(encoded));
-            var codecInfo = codec.Info;
-            ThrowIfInvalidSize(codecInfo.Width, codecInfo.Height, nameof(encoded));
-            // Straight alpha and no colour-space conversion, as DecodedImage does.
-            var info = new SKImageInfo(codecInfo.Width, codecInfo.Height, SKColorType.Rgba8888, SKAlphaType.Unpremul);
-            using var bitmap = new SKBitmap();
-            if (!bitmap.TryAllocPixels(info))
+            // Skia borrows the pinned bytes instead of copying them; the codec and its data are disposed before unpinning.
+            fixed (byte* bytes = encoded)
             {
-                throw new OutOfMemoryException($"Could not allocate a {info.Width}x{info.Height} bitmap.");
+                // SKCodec skips SkiaSharp's handle registry, so only this SKData takes its lock.
+                using var data = SKData.Create((IntPtr)bytes, encoded.Length);
+                using var codec = SKCodec.Create(data) ?? throw new ArgumentException("The data is not an image format Skia can decode.", nameof(encoded));
+                var codecInfo = codec.Info;
+                ThrowIfInvalidSize(codecInfo.Width, codecInfo.Height, nameof(encoded));
+                var decoded = new TextureData(codecInfo.Width, codecInfo.Height, generateMipmaps);
+                try
+                {
+                    var result = codec.GetPixels(decoded.PixelInfo, decoded.GetPixelPointer());
+                    if (result != SKCodecResult.Success && result != SKCodecResult.IncompleteInput)
+                    {
+                        throw new ArgumentException($"The image could not be decoded: {result}.", nameof(encoded));
+                    }
+                    return decoded;
+                }
+                catch
+                {
+                    decoded.Dispose();
+                    throw;
+                }
             }
-            var result = codec.GetPixels(info, bitmap.GetPixels());
-            if (result != SKCodecResult.Success && result != SKCodecResult.IncompleteInput)
-            {
-                throw new ArgumentException($"The image could not be decoded: {result}.", nameof(encoded));
-            }
-
-            return FromRgbaPixels(bitmap.GetPixelSpan(), bitmap.RowBytes, info.Width, info.Height, generateMipmaps);
         }
 
         /// <summary>
-        /// Converts a bitmap to RGBA32 and builds the requested levels. Safe to call off the main thread as long as no
-        /// other thread uses the bitmap.
+        /// Converts a bitmap to RGBA32. Safe to call off the main thread as long as no other thread uses the bitmap.
         /// </summary>
         /// <remarks>
         /// RGBA8888 bitmaps with straight or no alpha are copied directly. Other layouts are converted by Skia, which
-        /// needs two pixmaps registered in SkiaSharp's handle registry.
+        /// needs a pixmap registered in SkiaSharp's handle registry.
         /// </remarks>
         /// <param name="bitmap">The source bitmap in Skia's top-down row order.</param>
-        /// <param name="generateMipmaps">Whether to build a full box-filtered mipmap chain.</param>
-        /// <returns>The prepared pixels, owned by the caller.</returns>
+        /// <param name="generateMipmaps">Whether the texture gets a full box-filtered mipmap chain.</param>
+        /// <returns>The converted pixels, owned by the caller.</returns>
         /// <exception cref="ArgumentNullException"><paramref name="bitmap"/> is null.</exception>
         /// <exception cref="ArgumentException">The bitmap is empty, has no pixels or cannot be converted.</exception>
         /// <exception cref="ArgumentOutOfRangeException">The image does not fit in one buffer.</exception>
-        /// <exception cref="OutOfMemoryException">The converted pixels could not be allocated.</exception>
         public static TextureData FromBitmap(SKBitmap bitmap, bool generateMipmaps)
         {
             if (bitmap is null)
             {
                 throw new ArgumentNullException(nameof(bitmap));
             }
-            var width = bitmap.Width;
-            var height = bitmap.Height;
-            ThrowIfInvalidSize(width, height, nameof(bitmap));
-            if (bitmap.ColorType == SKColorType.Rgba8888 && bitmap.AlphaType is SKAlphaType.Unpremul or SKAlphaType.Opaque)
+            ThrowIfInvalidSize(bitmap.Width, bitmap.Height, nameof(bitmap));
+            var converted = new TextureData(bitmap.Width, bitmap.Height, generateMipmaps);
+            try
             {
-                return FromRgbaPixels(bitmap.GetPixelSpan(), bitmap.RowBytes, width, height, generateMipmaps);
-            }
+                if (bitmap.ColorType == SKColorType.Rgba8888 && bitmap.AlphaType is SKAlphaType.Unpremul or SKAlphaType.Opaque)
+                {
+                    converted.CopyRows(bitmap.GetPixelSpan(), bitmap.RowBytes);
+                    return converted;
+                }
 
-            var info = new SKImageInfo(width, height, SKColorType.Rgba8888, SKAlphaType.Unpremul);
-            using var converted = new SKBitmap();
-            if (!converted.TryAllocPixels(info))
-            {
-                throw new OutOfMemoryException($"Could not allocate a {width}x{height} bitmap.");
-            }
-            using (var source = bitmap.PeekPixels() ?? throw new ArgumentException("The bitmap has no pixels.", nameof(bitmap)))
-            using (var destination = converted.PeekPixels())
-            {
-                if (!source.ReadPixels(destination))
+                using var source = bitmap.PeekPixels() ?? throw new ArgumentException("The bitmap has no pixels.", nameof(bitmap));
+                var info = converted.PixelInfo;
+                if (!source.ReadPixels(info, converted.GetPixelPointer(), info.RowBytes))
                 {
                     throw new ArgumentException($"A {bitmap.ColorType} bitmap cannot be converted to RGBA32.", nameof(bitmap));
                 }
+                return converted;
             }
-
-            return FromRgbaPixels(converted.GetPixelSpan(), converted.RowBytes, width, height, generateMipmaps);
+            catch
+            {
+                converted.Dispose();
+                throw;
+            }
         }
 
         /// <summary>
-        /// Creates a clamped RGBA32 texture from the prepared levels, trilinear when it has a mipmap chain and bilinear
-        /// otherwise. Only copies and uploads; call on the main thread.
+        /// Creates a clamped RGBA32 texture from the pixels, trilinear when it has a mipmap chain and bilinear otherwise.
+        /// Builds the levels on the calling thread, which must be the main thread; prefer <see cref="ToTexture2DAsync"/>
+        /// to keep that work off it.
         /// </summary>
         /// <param name="markNonReadable">Whether to release the texture's CPU copy after upload.</param>
         /// <returns>The uploaded texture.</returns>
         /// <exception cref="ObjectDisposedException">The data has been disposed.</exception>
-        /// <exception cref="InvalidOperationException">Unity created a different number of levels than were prepared.</exception>
+        /// <exception cref="InvalidOperationException">Unity created a different number of levels than expected.</exception>
         public Texture2D ToTexture2D(bool markNonReadable)
         {
             ThrowIfDisposed();
-            // The prepared bytes overwrite every level, so skip Unity's own initialization.
-            var texture = new Texture2D(Width, Height, TextureFormat.RGBA32, MipCount, false, true)
-            {
-                wrapMode = TextureWrapMode.Clamp,
-                filterMode = HasMipChain ? FilterMode.Trilinear : FilterMode.Bilinear
-            };
+            var texture = CreateTexture();
             try
             {
-                if (texture.mipmapCount != MipCount)
-                {
-                    throw new InvalidOperationException($"Unity created {texture.mipmapCount} levels for a {Width}x{Height} texture; {MipCount} were prepared.");
-                }
-                texture.LoadRawTextureData(_pixels);
+                CreateLevelsJob(texture).Run();
+                texture.Apply(false, markNonReadable);
+                return texture;
+            }
+            catch
+            {
+                UnityEngine.Object.DestroyImmediate(texture);
+                throw;
+            }
+        }
+
+        /// <summary>
+        /// Creates the same texture as <see cref="ToTexture2D"/>, but builds its levels on a job worker, so the main thread
+        /// only creates and uploads the texture. Call on the main thread, and keep this instance alive until the task
+        /// completes.
+        /// </summary>
+        /// <param name="markNonReadable">Whether to release the texture's CPU copy after upload.</param>
+        /// <returns>A task returning the uploaded texture; it completes on the main thread, usually by the next frame.</returns>
+        /// <exception cref="ObjectDisposedException">The data has been disposed.</exception>
+        /// <exception cref="InvalidOperationException">Unity created a different number of levels than expected.</exception>
+        public async UniTask<Texture2D> ToTexture2DAsync(bool markNonReadable)
+        {
+            ThrowIfDisposed();
+            var texture = CreateTexture();
+            try
+            {
+                var handle = CreateLevelsJob(texture).Schedule();
+                JobHandle.ScheduleBatchedJobs();
+                // The player loop polls the handle, so this never blocks and keeps the texture reachable for asset unloads.
+                await handle;
                 texture.Apply(false, markNonReadable);
                 return texture;
             }
@@ -245,97 +275,71 @@ namespace MajdataPlay.Drawing
         }
 
         /// <summary>
-        /// Copies top-down RGBA32 rows into a new instance, flipping them to bottom-up, and builds the mipmap chain.
+        /// Gets the address of the first pixel for Skia to write to.
+        /// </summary>
+        /// <returns>The address, valid until this instance is disposed.</returns>
+        private unsafe IntPtr GetPixelPointer()
+        {
+            return (IntPtr)_pixels.GetUnsafePtr();
+        }
+
+        /// <summary>
+        /// Copies top-down RGBA32 rows into the storage, dropping any row padding.
         /// </summary>
         /// <param name="source">The source pixels.</param>
         /// <param name="rowBytes">The bytes per source row, which may include padding.</param>
-        /// <param name="width">The width in pixels.</param>
-        /// <param name="height">The height in pixels.</param>
-        /// <param name="generateMipmaps">Whether to build a full mipmap chain.</param>
-        /// <returns>The prepared pixels, owned by the caller.</returns>
-        /// <exception cref="ArgumentException">The source holds fewer rows than <paramref name="height"/>.</exception>
-        /// <exception cref="ArgumentOutOfRangeException">The image does not fit in one buffer.</exception>
-        static TextureData FromRgbaPixels(ReadOnlySpan<byte> source, int rowBytes, int width, int height, bool generateMipmaps)
+        /// <exception cref="ArgumentException">The source holds fewer rows than <see cref="Height"/>.</exception>
+        private void CopyRows(ReadOnlySpan<byte> source, int rowBytes)
         {
-            var packedRowBytes = width * BYTES_PER_PIXEL;
-            if (rowBytes < packedRowBytes || source.Length < ((long)rowBytes * (height - 1)) + packedRowBytes)
+            var packedRowBytes = Width * BYTES_PER_PIXEL;
+            if (rowBytes < packedRowBytes || source.Length < ((long)rowBytes * (Height - 1)) + packedRowBytes)
             {
                 throw new ArgumentException("The bitmap has no pixels or fewer rows than its height.", nameof(source));
             }
-            var data = new TextureData(width, height, generateMipmaps);
-            try
+            var destination = MemoryMarshal.AsBytes(_pixels.AsSpan());
+            for (var y = 0; y < Height; y++)
             {
-                var destination = data._pixels.AsSpan();
-                for (var y = 0; y < height; y++)
-                {
-                    source.Slice(y * rowBytes, packedRowBytes)
-                          .CopyTo(destination.Slice((height - 1 - y) * packedRowBytes, packedRowBytes));
-                }
-                data.BuildMipChain();
-                return data;
-            }
-            catch
-            {
-                data.Dispose();
-                throw;
+                source.Slice(y * rowBytes, packedRowBytes)
+                      .CopyTo(destination.Slice(y * packedRowBytes, packedRowBytes));
             }
         }
 
         /// <summary>
-        /// Fills every level after the base level with the 2x2 box filter of the level above it. Odd edges reuse their
-        /// last row or column.
+        /// Creates the texture without initializing or uploading its levels, which <see cref="TextureLevelsJob"/> writes.
         /// </summary>
-        void BuildMipChain()
+        /// <returns>The readable texture.</returns>
+        private Texture2D CreateTexture()
         {
-            var pixels = MemoryMarshal.Cast<byte, Color32>(_pixels.AsSpan());
-            var sourceOffset = 0;
-            var sourceWidth = Width;
-            var sourceHeight = Height;
-            for (var mip = 1; mip < MipCount; mip++)
+            return new Texture2D(Width, Height, TextureFormat.RGBA32, MipCount, false, true)
             {
-                var sourceLength = sourceWidth * sourceHeight;
-                var levelWidth = Math.Max(1, sourceWidth / 2);
-                var levelHeight = Math.Max(1, sourceHeight / 2);
-                var source = pixels.Slice(sourceOffset, sourceLength);
-                var level = pixels.Slice(sourceOffset + sourceLength, levelWidth * levelHeight);
-                Downsample(source, sourceWidth, sourceHeight, level, levelWidth, levelHeight);
-                sourceOffset += sourceLength;
-                sourceWidth = levelWidth;
-                sourceHeight = levelHeight;
-            }
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = HasMipChain ? FilterMode.Trilinear : FilterMode.Bilinear
+            };
         }
 
         /// <summary>
-        /// Box-filters one level into the next smaller one.
+        /// Creates the job that writes every level into a texture's memory.
         /// </summary>
-        /// <param name="source">The source level.</param>
-        /// <param name="sourceWidth">The source width.</param>
-        /// <param name="sourceHeight">The source height.</param>
-        /// <param name="destination">The destination level.</param>
-        /// <param name="width">The destination width.</param>
-        /// <param name="height">The destination height.</param>
-        static void Downsample(ReadOnlySpan<Color32> source, int sourceWidth, int sourceHeight, Span<Color32> destination, int width, int height)
+        /// <param name="texture">The texture made by <see cref="CreateTexture"/>.</param>
+        /// <returns>The job, which must complete before the texture is uploaded or this instance is disposed.</returns>
+        /// <exception cref="InvalidOperationException">Unity created a different number of levels than expected.</exception>
+        private TextureLevelsJob CreateLevelsJob(Texture2D texture)
         {
-            for (var y = 0; y < height; y++)
+            var levels = texture.GetRawTextureData<uint>();
+            // The job writes through pointers, so the texture memory must have exactly the expected size.
+            if ((long)levels.Length * BYTES_PER_PIXEL != ComputeTotalBytes(Width, Height, MipCount))
             {
-                var upper = source.Slice(y * 2 * sourceWidth, sourceWidth);
-                var lower = source.Slice(Math.Min((y * 2) + 1, sourceHeight - 1) * sourceWidth, sourceWidth);
-                var row = destination.Slice(y * width, width);
-                for (var x = 0; x < width; x++)
-                {
-                    var left = x * 2;
-                    var right = Math.Min(left + 1, sourceWidth - 1);
-                    var c00 = upper[left];
-                    var c10 = upper[right];
-                    var c01 = lower[left];
-                    var c11 = lower[right];
-                    row[x] = new Color32(
-                        (byte)((c00.r + c10.r + c01.r + c11.r) >> 2),
-                        (byte)((c00.g + c10.g + c01.g + c11.g) >> 2),
-                        (byte)((c00.b + c10.b + c01.b + c11.b) >> 2),
-                        (byte)((c00.a + c10.a + c01.a + c11.a) >> 2));
-                }
+                throw new InvalidOperationException($"Unity created {texture.mipmapCount} levels for a {Width}x{Height} texture; {MipCount} were expected.");
             }
+
+            return new TextureLevelsJob
+            {
+                Source = _pixels,
+                Levels = levels,
+                Width = Width,
+                Height = Height,
+                MipCount = MipCount
+            };
         }
 
         /// <summary>

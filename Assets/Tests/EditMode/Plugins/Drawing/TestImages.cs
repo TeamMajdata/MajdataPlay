@@ -56,6 +56,18 @@ namespace MajdataPlay.Tests.Plugins.Drawing
             return Encode(bitmap);
         }
 
+        /// <summary>Creates a bitmap of pseudo-random noise in every channel, including alpha.</summary>
+        /// <param name="width">The width in pixels.</param>
+        /// <param name="height">The height in pixels.</param>
+        /// <returns>The bitmap, owned by the caller.</returns>
+        public static SKBitmap CreateNoiseBitmap(int width, int height)
+        {
+            var random = new System.Random(5678);
+            var bitmap = new SKBitmap(new SKImageInfo(width, height, SKColorType.Rgba8888, SKAlphaType.Unpremul));
+            random.NextBytes(bitmap.GetPixelSpan());
+            return bitmap;
+        }
+
         /// <summary>Encodes a large bitmap of pseudo-random noise as PNG, so that its pixel data spans many bytes.</summary>
         /// <param name="size">The width and height in pixels.</param>
         /// <returns>The PNG bytes.</returns>

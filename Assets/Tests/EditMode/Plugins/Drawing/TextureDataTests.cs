@@ -15,8 +15,8 @@ using UnityEngine.TestTools;
 namespace MajdataPlay.Tests.Plugins.Drawing
 {
     /// <summary>
-    /// Covers <see cref="TextureData"/>: off-main-thread preparation, mipmap layout, disposal, and how often it takes
-    /// SkiaSharp's global handle registry lock.
+    /// Covers <see cref="TextureData"/> and <see cref="TextureLevelsJob"/>: off-main-thread decoding, mipmap layout,
+    /// disposal, and how often they take SkiaSharp's global handle registry lock.
     /// </summary>
     public class TextureDataTests
     {
@@ -37,7 +37,7 @@ namespace MajdataPlay.Tests.Plugins.Drawing
             _objects.Dispose();
         }
 
-        /// <summary>Checks that decoding and mipmap generation run on a worker thread and only the upload needs the main thread.</summary>
+        /// <summary>Checks that an image decoded on a worker thread becomes a texture on the main thread.</summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]
         public IEnumerator Decode_OnWorkerThread_UploadsOnMainThread() => UniTask.ToCoroutine(async () =>
@@ -54,7 +54,92 @@ namespace MajdataPlay.Tests.Plugins.Drawing
             TextureConversionTests.AssertMipChain(texture);
         });
 
-        /// <summary>Checks that skipping mipmaps stores and uploads only the base level.</summary>
+        /// <summary>Checks that the levels match a scalar box filter for sizes with odd, one-pixel and vectorized edges.</summary>
+        /// <param name="width">The image width.</param>
+        /// <param name="height">The image height.</param>
+        [TestCase(1, 1)]
+        [TestCase(1, 9)]
+        [TestCase(9, 1)]
+        [TestCase(2, 7)]
+        [TestCase(33, 18)]
+        [TestCase(67, 129)]
+        [TestCase(256, 256)]
+        public void ToTexture2D_RandomPixels_MatchesScalarReference(int width, int height)
+        {
+            using var bitmap = TestImages.CreateNoiseBitmap(width, height);
+            using var data = TextureData.FromBitmap(bitmap, true);
+
+            var texture = _objects.Track(data.ToTexture2D(false));
+
+            var pixels = texture.GetPixels32(0);
+            for (var y = 0; y < height; y++)
+            {
+                for (var x = 0; x < width; x++)
+                {
+                    var expected = bitmap.GetPixel(x, height - 1 - y);
+                    Assert.That(pixels[(y * width) + x], Is.EqualTo(new Color32(expected.Red, expected.Green, expected.Blue, expected.Alpha)));
+                }
+            }
+            TextureConversionTests.AssertMipChain(texture);
+        }
+
+        /// <summary>Checks that the asynchronous conversion yields the same texture as the synchronous one, on the main thread.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator ToTexture2DAsync_MatchesSynchronousTexture() => UniTask.ToCoroutine(async () =>
+        {
+            using var bitmap = TestImages.CreateNoiseBitmap(65, 34);
+            using var data = TextureData.FromBitmap(bitmap, true);
+
+            var synchronous = _objects.Track(data.ToTexture2D(false));
+            var asynchronous = _objects.Track(await data.ToTexture2DAsync(false));
+            var nonReadable = _objects.Track(await data.ToTexture2DAsync(true));
+
+            Assert.That(PlayerLoopHelper.IsMainThread, Is.True);
+            Assert.That(asynchronous.GetRawTextureData(), Is.EqualTo(synchronous.GetRawTextureData()));
+            Assert.That(asynchronous.wrapMode, Is.EqualTo(TextureWrapMode.Clamp));
+            Assert.That(asynchronous.filterMode, Is.EqualTo(FilterMode.Trilinear));
+            Assert.That(nonReadable.isReadable, Is.False);
+        });
+
+        /// <summary>
+        /// Checks that unloading unused assets keeps a texture whose levels are still being written, although only the
+        /// pending operation references it; freeing it would let the job write to released memory.
+        /// </summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator ToTexture2DAsync_SurvivesUnusedAssetUnload() => UniTask.ToCoroutine(async () =>
+        {
+            using var bitmap = TestImages.CreateBitmap(6, 4);
+            using var data = TextureData.FromBitmap(bitmap, true);
+
+            var pending = data.ToTexture2DAsync(false);
+            UnityEditor.EditorUtility.UnloadUnusedAssetsImmediate();
+            var texture = _objects.Track(await pending);
+
+            Assert.That(texture != null, Is.True);
+            TextureConversionTests.AssertBaseLevel(texture!);
+        });
+
+        /// <summary>Checks that rows missing from a truncated image are transparent rather than uninitialized memory.</summary>
+        [Test]
+        public void Decode_TruncatedImage_ClearsMissingRows()
+        {
+            const int Size = 128;
+            var png = TestImages.CreateNoisePng(Size);
+
+            using var data = TextureData.Decode(png.AsSpan(0, png.Length / 2), false);
+            var texture = _objects.Track(data.ToTexture2D(false));
+
+            var pixels = texture.GetPixels32();
+            Assert.That(pixels[(Size * Size) - 1].a, Is.EqualTo(255), "The top row was decoded.");
+            for (var x = 0; x < Size; x++)
+            {
+                Assert.That(pixels[x], Is.EqualTo(new Color32(0, 0, 0, 0)), $"Bottom row pixel {x}");
+            }
+        }
+
+        /// <summary>Checks that skipping mipmaps uploads only the base level.</summary>
         [Test]
         public void FromBitmap_WithoutMipmaps_HasOneBilinearLevel()
         {
@@ -113,6 +198,7 @@ namespace MajdataPlay.Tests.Plugins.Drawing
             data.Dispose();
 
             Assert.Throws<ObjectDisposedException>(() => data.ToTexture2D(false));
+            Assert.Throws<ObjectDisposedException>(() => data.ToTexture2DAsync(false).GetAwaiter().GetResult());
         }
 
         /// <summary>Checks that invalid input is rejected with argument exceptions.</summary>
