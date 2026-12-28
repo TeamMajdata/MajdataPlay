@@ -386,18 +386,18 @@ Each row below represents one HTTP verb and route template, relative to the conf
 
 ## Publishing to NuGet.org
 
-[Publish to NuGet](https://github.com/TeamMajdata/MajdataNet.Client/blob/main/.github/workflows/publish-nuget.yml) runs when a new tag is pushed to GitHub. It accepts `v1.0.6`, `1.0.6` and prereleases such as `v1.1.0-rc.1`. The tag supplies the build and package version after removing an optional lowercase `v`. Use three numeric components without leading zeros and omit build metadata. Invalid tags fail before publishing. Branch pushes, moved tags and deleted tags do not publish.
+[Publish to NuGet](https://github.com/TeamMajdata/MajdataNet.Client/blob/main/.github/workflows/publish-nuget.yml) runs when a new tag is pushed to GitHub. It accepts `v1.0.7`, `1.0.7` and prereleases such as `v1.1.0-rc.1`. The tag supplies the build and package version after removing an optional lowercase `v`. Use three numeric components without leading zeros and omit build metadata. Invalid tags fail before publishing. Branch pushes, moved tags and deleted tags do not publish.
 
 Configure one of the following in the repository or its `nuget` GitHub Actions environment. Limit publishing to `TeamMajdata.MajdataNet.Client` and allow new packages for the first release.
 
 - **[NuGet Trusted Publishing](https://learn.microsoft.com/en-us/nuget/nuget-org/trusted-publishing)** (recommended). Set the GitHub Actions variable `NUGET_USER` to the NuGet.org profile name. On NuGet.org, create a GitHub policy for owner `TeamMajdata`, repository `MajdataNet.Client`, workflow file `publish-nuget.yml` and environment `nuget`.
 - **NuGet API key**. Leave `NUGET_USER` unset and store the scoped key in the GitHub Actions secret `NUGET_API_KEY`.
 
-Restrict who can create release tags and deploy to the `nuget` environment. Once the release commit contains the workflow, tag it with the next unpublished version and push that tag. For example, to release `1.0.6` use the following commands.
+Restrict who can create release tags and deploy to the `nuget` environment. Once the release commit contains the workflow, tag it with the next unpublished version and push that tag. For example, to release `1.0.7` use the following commands.
 
 ```sh
-git tag v1.0.6
-git push origin refs/tags/v1.0.6
+git tag v1.0.7
+git push origin refs/tags/v1.0.7
 ```
 
 The build job runs the Release tests before packing the SDK. The publish job downloads that exact package from the workflow run. A retry skips an existing NuGet version. Use a new version tag to publish different contents.
