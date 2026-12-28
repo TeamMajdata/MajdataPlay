@@ -1,10 +1,12 @@
 import window from '@ohos.window';
 import { abilityAccessCtrl, AbilityConstant, Permissions, UIAbility, Want } from '@kit.AbilityKit';
 import {
+  ChartImport,
   HarmonyOSAbilityRegister,
   RecordingGallery,
   REGISTER_GLOBAL_CALL_OBJECT,
   SetToGlobalThis,
+  Tuanjie,
   TuanjiePlayer,
   TuanjieLog,
   UNREGISTER_GLOBAL_CALL_OBJECT
@@ -24,14 +26,22 @@ const DOWNLOAD_ROOT: string = '/storage/Users/currentUser/Download'
 export default class TuanjiePlayerAbility extends UIAbility {
   private defaultPageUri: string = "pages/Index"
   private tuanjiePlayer : TuanjiePlayer = TuanjiePlayer.getInstance()
+  private chartImport?: ChartImport
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     this.setConfig();
     HarmonyOSAbilityRegister.register();
     this.tuanjiePlayer.onCreate(this.context, want, launchParam);
     REGISTER_GLOBAL_CALL_OBJECT(RecordingGallery.INSTANCE_NAME, new RecordingGallery(this.context));
+    this.chartImport = new ChartImport(this.context, () => {
+      // The message reaches GameManager.OpenHarmony_OnImportRequested, which then collects the request.
+      Tuanjie.TuanjieSendMessage('GameManager', 'OpenHarmony_OnImportRequested', '');
+    });
+    this.chartImport.receive(want);
+    REGISTER_GLOBAL_CALL_OBJECT(ChartImport.INSTANCE_NAME, this.chartImport);
   }
 
   onDestroy(): void {
+    UNREGISTER_GLOBAL_CALL_OBJECT(ChartImport.INSTANCE_NAME);
     UNREGISTER_GLOBAL_CALL_OBJECT(RecordingGallery.INSTANCE_NAME);
     this.tuanjiePlayer.onDestroy();
   }
@@ -70,6 +80,7 @@ export default class TuanjiePlayerAbility extends UIAbility {
 
   onNewWant(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     this.tuanjiePlayer.onNewWant(want,launchParam)
+    this.chartImport?.receive(want);
   }
 
   setConfig(): void {

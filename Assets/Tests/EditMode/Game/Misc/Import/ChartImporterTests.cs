@@ -247,9 +247,9 @@ namespace MajdataPlay.Tests.Game.Misc.Import
                 var source = ChartFixture.CreateChart(_temporary.Directory, "Source", "Source");
                 var entry = FileSystem.GetEntry(source.Location)!;
 
-                await InvokeStepAsync("ImportDirectoryAsync", entry);
-                await InvokeStepAsync("ImportDirectoryAsync", entry);
-                await InvokeStepAsync("ImportDirectoryAsync", entry);
+                await InvokeStepAsync("ImportDirectoryAsync", entry, false);
+                await InvokeStepAsync("ImportDirectoryAsync", entry, false);
+                await InvokeStepAsync("ImportDirectoryAsync", entry, false);
 
                 Assert.That(_importRoot.FindDirectory("Source"), Is.Not.Null);
                 Assert.That(_importRoot.FindDirectory("Source (1)"), Is.Not.Null);
@@ -273,7 +273,7 @@ namespace MajdataPlay.Tests.Game.Misc.Import
                 ChartFixture.CreateChart(container, ".dot", "Dot");
                 _chartRoot.CreateDirectory("Collection").CreateDirectory("Existing");
 
-                await InvokeStepAsync("ImportDirectoryAsync", FileSystem.GetEntry(container.Location)!);
+                await InvokeStepAsync("ImportDirectoryAsync", FileSystem.GetEntry(container.Location)!, false);
 
                 Assert.That(_importRoot.FindDirectory("Loose"), Is.Not.Null);
                 var target = _chartRoot.FindDirectory("Collection")!;
@@ -281,6 +281,26 @@ namespace MajdataPlay.Tests.Game.Misc.Import
                 Assert.That(target.FindDirectory("Existing"), Is.Not.Null);
                 Assert.That(target.FindDirectory("NoTrack"), Is.Null);
                 Assert.That(_importRoot.FindDirectory(".dot"), Is.Null);
+            });
+        }
+
+        /// <summary>Checks that a source marked as a temporary copy is deleted after its chart was imported.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator Import_DeletesConsumedSources()
+        {
+            return UniTask.ToCoroutine(async () =>
+            {
+                var archive = CreateArchive("Packed.zip", ("maidata.txt", ChartFixture.CreateMaidata("Packed")), ("track.mp3", "audio"));
+                var folder = ChartFixture.CreateChart(_temporary.Directory, "Folder", "Folder");
+
+                await InvokeStepAsync("ImportArchiveAsync", archive, true);
+                await InvokeStepAsync("ImportDirectoryAsync", FileSystem.GetEntry(folder.Location)!, true);
+
+                Assert.That(_importRoot.FindDirectory("Packed"), Is.Not.Null);
+                Assert.That(_importRoot.FindDirectory("Folder"), Is.Not.Null);
+                Assert.That(_temporary.Directory.FindFile("Packed.zip"), Is.Null);
+                Assert.That(folder.Exists, Is.False);
             });
         }
 

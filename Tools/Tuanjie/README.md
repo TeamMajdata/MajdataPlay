@@ -114,6 +114,17 @@ Tablets and 2-in-1 devices ask for the permission `READ_WRITE_DOWNLOAD_DIRECTORY
 player ability obtains the directory through the download mode of the system file picker, usually without a dialog. Either
 grant takes effect at the next start at the latest; without one, the files stay in the private directory of the application.
 
+Opening a `.zip` or `.adx` file in another application, such as the file manager, imports its charts. `module.json5` declares
+both types, and `utd.json5` introduces `.adx` to the system, which does not know it. The ability copies the file to the cache,
+because the access ends with the process, and the game deletes the copy after the import.
+
+A long press on the application icon offers the shortcuts "Import archive" and "Import folder", as on Android. Devices without
+the system capability `FolderSelection` show a message for the second one.
+
+The engine copies no resources from `Assets/Plugins/OpenHarmony`, so `OpenHarmonyEntryResources` copies `EntryResources~` into
+the entry module of the generated project. The icons there are `file-archive` and `folder-input` of [Lucide](https://lucide.dev),
+rendered in `#3D7EFF` at 120 px on 256 px; their license is `Assets/Sprites/UI/Icon/Lucide icons/LICENSE.txt`.
+
 The screen stays on while the game is in front. The game also asks for the refresh rate of its frame limit through a native
 VSync connection, because the system lowers the request of the engine to 60 Hz a few seconds after the last touch. This needs
 HarmonyOS with API version 20 or later; older systems keep their own behavior.

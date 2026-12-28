@@ -1,5 +1,7 @@
 ﻿#if UNITY_ANDROID && !UNITY_EDITOR
 #define ANDROID_RUNTIME
+#elif UNITY_OPENHARMONY && !UNITY_EDITOR
+#define OPENHARMONY_RUNTIME
 #endif
 using Cysharp.Threading.Tasks;
 using MajdataPlay.Diagnostics;
@@ -11,6 +13,8 @@ using MajdataPlay.Platform.Android.Runtime;
 using MajdataPlay.Platform.Android.Runtime.Bindings.Android.Content;
 using JavaUri = MajdataPlay.Platform.Android.Runtime.Bindings.Android.Net.Uri;
 using MajdataPlay.Platform.Android.Storage;
+#elif OPENHARMONY_RUNTIME
+using MajdataPlay.Import.OpenHarmony;
 #endif
 using System;
 using System.Collections.Concurrent;
@@ -78,6 +82,12 @@ namespace MajdataPlay.Import
 
         /// <summary>Tracks the running shortcut picker so a second picker is never shown concurrently.</summary>
         private static ValueTask s_pickerTask = UniTask.CompletedTask;
+#elif OPENHARMONY_RUNTIME
+        /// <summary>Stores whether the player ability announced a file or shortcut that has not been received yet.</summary>
+        private static bool s_hasImportRequest = false;
+
+        /// <summary>Tracks the running reception so that a second picker is never shown concurrently.</summary>
+        private static Task s_receiveTask = Task.CompletedTask;
 #endif
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -104,6 +114,10 @@ namespace MajdataPlay.Import
                 s_pickerTask = ShowShortcutPickerAsync();
                 await s_pickerTask;
             }
+#elif OPENHARMONY_RUNTIME
+            // The ability keeps the files and shortcuts of a cold start until this first call.
+            s_receiveTask = ReceiveImportsAsync();
+            await s_receiveTask;
 #endif
             if (s_pendingImportTasks.Count != 0)
             {
@@ -111,15 +125,24 @@ namespace MajdataPlay.Import
                 await s_importTask;
             }
         }
-        public static void AddImportTask(string tempFilePath)
+        /// <summary>Queues a local archive or directory for import and ignores a missing path.</summary>
+        /// <param name="tempFilePath">The full path of the archive or directory.</param>
+        /// <param name="deleteSourceAfterImport">Whether the source is a temporary copy consumed by the import.</param>
+        public static void AddImportTask(string tempFilePath, bool deleteSourceAfterImport = false)
         {
             var entry = FileSystem.GetEntry(tempFilePath);
             if (entry != null)
             {
-                // A shared or platform-provided path is a temporary file that the import consumes.
-                s_pendingImportTasks.Enqueue(new PendingImport(entry, deleteSourceAfterImport: false));
+                s_pendingImportTasks.Enqueue(new PendingImport(entry, deleteSourceAfterImport));
             }
         }
+#if OPENHARMONY_RUNTIME
+        /// <summary>Announces that the player ability holds a file or shortcut, which the next update receives.</summary>
+        public static void OnImportRequested()
+        {
+            s_hasImportRequest = true;
+        }
+#endif
         public static void OnUpdate()
         {
 #if ANDROID_RUNTIME
@@ -127,6 +150,13 @@ namespace MajdataPlay.Import
             {
                 // A shortcut arrived while the player was already running; reuse this instance instead of a new activity.
                 s_pickerTask = ShowShortcutPickerAsync();
+                return;
+            }
+#elif OPENHARMONY_RUNTIME
+            if (s_hasImportRequest && s_receiveTask.IsCompleted)
+            {
+                s_hasImportRequest = false;
+                s_receiveTask = ReceiveImportsAsync();
                 return;
             }
 #endif
@@ -173,7 +203,7 @@ namespace MajdataPlay.Import
                 {
                     if (entry.IsDirectory)
                     {
-                        await ImportDirectoryAsync(entry);
+                        await ImportDirectoryAsync(entry, pending.DeleteSourceAfterImport);
                     }
                     else
                     {
@@ -243,29 +273,33 @@ namespace MajdataPlay.Import
             finally
             {
                 TryDeleteDirectory(outputDirectory);
-#if UNITY_ANDROID
                 if (deleteSourceAfterImport)
                 {
                     // Only a consumed temporary file is deleted; a document the user picked must survive.
                     TryDeleteFile(entry.Location);
                 }
-#endif
             }
         }
 
         /// <summary>Imports one queued directory using the same layout rules as an extracted archive.</summary>
         /// <param name="entry">The queued directory entry.</param>
+        /// <param name="deleteSourceAfterImport">Whether the source is a consumed temporary copy that is deleted afterwards.</param>
         /// <returns>An operation that completes after the directory contents have been imported.</returns>
-        private static async ValueTask ImportDirectoryAsync(FileSystemEntry entry)
+        private static async ValueTask ImportDirectoryAsync(FileSystemEntry entry, bool deleteSourceAfterImport)
         {
             var directory = FileSystem.Directory.Open(entry.Location);
-            if (IsChartDirectory(directory))
+            try
             {
-                // The queued directory is the chart itself instead of a package that contains charts.
-                await ImportChartAsync(directory, s_importRoot, entry.Name);
-                return;
+                // A queued directory that is a chart itself, instead of a package of charts, keeps its own name.
+                await ImportContainerAsync(directory, entry.Name);
             }
-            await ImportContainerAsync(directory, entry.Name);
+            finally
+            {
+                if (deleteSourceAfterImport)
+                {
+                    TryDeleteDirectory(directory);
+                }
+            }
         }
 
         /// <summary>Imports every chart found in an extracted archive root or in a queued directory.</summary>
@@ -595,6 +629,20 @@ namespace MajdataPlay.Import
             catch (Exception e)
             {
                 MajDebug.LogError($"[ChartImporter] Shortcut import failed: {e}");
+            }
+        }
+#elif OPENHARMONY_RUNTIME
+        /// <summary>Queues every file and folder that the player ability holds for the game.</summary>
+        /// <returns>A task that never faults and completes when the ability holds no further request.</returns>
+        private static async Task ReceiveImportsAsync()
+        {
+            while (await ChartImportReceiver.ReceiveAsync() is string path)
+            {
+                if (path.Length != 0)
+                {
+                    // The ability hands over a private copy, so the original of the user survives.
+                    AddImportTask(path, deleteSourceAfterImport: true);
+                }
             }
         }
 #endif

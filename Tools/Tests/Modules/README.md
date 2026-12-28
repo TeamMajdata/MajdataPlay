@@ -175,6 +175,15 @@ dotnet run -c Release --project Tools/Tests/Modules/ManagedBassValidation/Manage
 ./Tools/Tests/Modules/ManagedBassValidation/Il2Cpp/run-android.ps1 -Architecture arm64
 ```
 
+## OpenHarmony chart import
+
+Checks that the shortcuts, file types, icons, ArkTS and C# of the OpenHarmony chart import use the same names.
+It needs only Python and does not replace a test on a device.
+
+```bash
+python3 -B Tools/Tests/Modules/OpenHarmonyImportValidation/test_entry_resources.py
+```
+
 ## OpenHarmony audio backend
 
 See `MajAudioValidation/README.md`. It builds the MajAudio library for this computer and runs the game's

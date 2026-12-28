@@ -53,9 +53,30 @@
             "actions": [
               "action.system.home"
             ]
+          },
+          {
+            "actions": [
+              "ohos.want.action.viewData"
+            ],
+            "uris": [
+              {
+                "scheme": "file",
+                "type": "general.zip-archive",
+                "linkFeature": "FileOpen"
+              },
+              {
+                "scheme": "file",
+                "type": "net.majdata.majdataplay.adx",
+                "linkFeature": "FileOpen"
+              }
+            ]
           }
         ],
         "metadata": [
+          {
+            "name": "ohos.ability.shortcuts",
+            "resource": "$profile:shortcuts_config"
+          },
           {
             "name": "ohos.ability.window.isMaximize",
             "value": "true",

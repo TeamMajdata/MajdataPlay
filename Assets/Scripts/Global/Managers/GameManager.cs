@@ -606,6 +606,13 @@ namespace MajdataPlay
         {
             ChartImporter.AddImportTask(tempFilePath);
         }
+#elif OPENHARMONY_RUNTIME
+        /// <summary>Receives the message of the player ability that a file was opened or a shortcut was used.</summary>
+        [Preserve]
+        public void OpenHarmony_OnImportRequested()
+        {
+            ChartImporter.OnImportRequested();
+        }
 #endif
         #endregion
     }

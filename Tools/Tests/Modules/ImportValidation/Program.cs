@@ -32,7 +32,8 @@ namespace MajdataPlay.Tests.ImportValidation
                 await TestIgnoredLayoutsAsync(rootPath);
                 await TestUnreadableArchiveAsync(rootPath);
                 await TestOpaqueChartRootAsync(rootPath);
-                Console.WriteLine("IMPORT_VALIDATION_PASSED (9 cases)");
+                await TestConsumedSourcesAsync(rootPath);
+                Console.WriteLine("IMPORT_VALIDATION_PASSED (10 cases)");
                 return 0;
             }
             catch (Exception exception)
@@ -67,7 +68,7 @@ namespace MajdataPlay.Tests.ImportValidation
             Require(NativeFile.Exists(Path.Combine(chartPath, "Import", "My Chart", "bg.png")), "A chart folder must be copied with its extra files.");
             Require(!NativeDirectory.Exists(Path.Combine(chartPath, "My Chart")), "A single chart folder must not become a collection.");
             Require(NativeDirectory.GetDirectories(MajEnv.TempDirectory.Location).Length == 0, "The extraction directory must be removed after the import.");
-            Require(NativeFile.Exists(archivePath), "A local archive must be kept because consuming it is an Android-only behavior.");
+            Require(NativeFile.Exists(archivePath), "A local archive must be kept unless it was queued as a temporary copy.");
             RequireNoErrors();
             Console.WriteLine("PASS archive: one chart folder imports into the Import collection");
         }
@@ -251,6 +252,34 @@ namespace MajdataPlay.Tests.ImportValidation
             Require(NativeFile.GetLastWriteTimeUtc(Path.Combine(importPath, "Sub (1)", "maidata.txt")) == modificationTime, "Provider-backed copying must retain each file's modification time.");
             RequireNoErrors();
             Console.WriteLine("PASS opaque root: chart and collection creation retain the original destination backend");
+        }
+
+        /// <summary>Checks that archives and folders queued as temporary copies are deleted after the import.</summary>
+        /// <param name="rootPath">The fixture root shared by the cases.</param>
+        /// <returns>A task that completes after the case assertions.</returns>
+        private static async Task TestConsumedSourcesAsync(string rootPath)
+        {
+            var chartPath = PrepareCase(rootPath, "ConsumedSources");
+            var stagingPath = Path.Combine(rootPath, "ConsumedSources", "Staging");
+            var folderPath = Path.Combine(stagingPath, "Folder Chart");
+            var archivePath = Path.Combine(stagingPath, "package.zip");
+            var brokenPath = Path.Combine(stagingPath, "broken.zip");
+            WriteChart(folderPath);
+            WriteArchive(archivePath, ChartEntries("Archive Chart"));
+            NativeFile.WriteAllText(brokenPath, "this is not an archive");
+            ChartImporter.AddImportTask(folderPath, deleteSourceAfterImport: true);
+            ChartImporter.AddImportTask(archivePath, deleteSourceAfterImport: true);
+            ChartImporter.AddImportTask(brokenPath, deleteSourceAfterImport: true);
+
+            await ImportAsync();
+
+            RequireChart(Path.Combine(chartPath, "Import", "Folder Chart"));
+            RequireChart(Path.Combine(chartPath, "Import", "Archive Chart"));
+            Require(!NativeDirectory.Exists(folderPath), "A temporary folder must be deleted after the import.");
+            Require(!NativeFile.Exists(archivePath), "A temporary archive must be deleted after the import.");
+            Require(!NativeFile.Exists(brokenPath), "A temporary archive must be deleted even when it is unreadable.");
+            Require(MajDebug.Errors.Count == 1, "Only the unreadable archive may report an error.");
+            Console.WriteLine("PASS temporary copies: consumed archives and folders are deleted");
         }
 
         /// <summary>Resolves the ignored validation workspace below the repository root.</summary>

@@ -1,0 +1,16 @@
+{
+  "UniformDataTypeDeclarations": [
+    {
+      "TypeId": "net.majdata.majdataplay.adx",
+      "BelongingToTypes": [
+        "general.zip-archive"
+      ],
+      "FilenameExtensions": [
+        ".adx"
+      ],
+      "MIMETypes": [],
+      "Description": "Simai chart archive",
+      "ReferenceURL": ""
+    }
+  ]
+}
