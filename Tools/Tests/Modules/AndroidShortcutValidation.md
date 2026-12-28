@@ -48,6 +48,18 @@ Home/backgrounding and swiping the app card away in Recents are different cases.
 Record which gesture reproduced a failure. A PID change alone can also indicate
 an independent OS process death; capture Android logs when diagnosing one.
 
+## Opening archives from other apps
+
+Opening a ZIP file sends `ACTION_VIEW` to `MajdataPlayActivity`. Use a disposable
+chart archive and check that the original file still exists after every case.
+
+| Case | Steps | Required result |
+| --- | --- | --- |
+| System file picker | Open a `.zip` from the system Files app, with the player closed and then with it running. | The chart is imported once in both cases and named after the archive. |
+| Other content providers | Open a `.zip` from a browser download notification, a chat app, or a third-party file manager. | The chart is imported even though the URI is not a Storage Access Framework document. |
+| Return through Recents | After a cold-start import, leave with Back, then reopen the player from Recents. | The archive is not imported a second time. |
+| Unreadable archive | Open a file that is not a valid ZIP but is offered as one. | The failure is logged and the player stays usable. |
+
 ## Optional ADB evidence
 
 Select the intended test device explicitly. Replace the package if testing a

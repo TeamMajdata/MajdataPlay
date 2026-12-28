@@ -17,6 +17,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
+using System.Linq;
 using System.Threading.Tasks;
 using UnityEngine;
 
@@ -78,7 +79,25 @@ namespace MajdataPlay.Import
 
         /// <summary>Tracks the running shortcut picker so a second picker is never shown concurrently.</summary>
         private static ValueTask s_pickerTask = UniTask.CompletedTask;
+
+        /// <summary>Stores the locations of archives that other apps asked this app to open.</summary>
+        private static readonly ConcurrentQueue<string> s_pendingOpenedArchives = new ConcurrentQueue<string>();
 #endif
+
+        /// <summary>Gets whether any source is waiting to be imported.</summary>
+        private static bool HasPendingImports
+        {
+            get
+            {
+#if ANDROID_RUNTIME
+                if (!s_pendingOpenedArchives.IsEmpty)
+                {
+                    return true;
+                }
+#endif
+                return !s_pendingImportTasks.IsEmpty;
+            }
+        }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void Init()
@@ -105,7 +124,7 @@ namespace MajdataPlay.Import
                 await s_pickerTask;
             }
 #endif
-            if (s_pendingImportTasks.Count != 0)
+            if (HasPendingImports)
             {
                 s_importTask = Import();
                 await s_importTask;
@@ -131,7 +150,7 @@ namespace MajdataPlay.Import
             }
 #endif
             if (SceneSwitcher.CurrentScene == MajScenes.Empty ||
-                s_pendingImportTasks.Count == 0 ||
+                !HasPendingImports ||
                 !s_importTask.IsCompleted)
             {
                 return;
@@ -164,6 +183,12 @@ namespace MajdataPlay.Import
                 await UniTask.Delay(300);
             }
             s_importRoot = MajEnv.ChartDirectory.CreateDirectory("Import");
+#if ANDROID_RUNTIME
+            while (s_pendingOpenedArchives.TryDequeue(out var location))
+            {
+                await ImportOpenedArchiveAsync(location);
+            }
+#endif
             while (s_pendingImportTasks.TryDequeue(out var pending))
             {
                 var entry = pending.Entry;
@@ -547,6 +572,77 @@ namespace MajdataPlay.Import
 
                 // A shared URI is a temporary file provided for this import and is consumed afterwards.
                 s_pendingImportTasks.Enqueue(new PendingImport(entry, deleteSourceAfterImport: true));
+            }
+            else if (action == Intent.ActionView)
+            {
+                QueueOpenedArchive(intent);
+            }
+        }
+
+        /// <summary>Queues the archive that another app asked this app to open.</summary>
+        /// <param name="intent">The view intent carrying the archive URI.</param>
+        /// <remarks>
+        /// This can run on Android's UI thread, so the archive is only read once the import starts.
+        /// </remarks>
+        private static void QueueOpenedArchive(Intent intent)
+        {
+            if ((intent.GetFlags() & Intent.FlagActivityLaunchedFromHistory) != 0)
+            {
+                // Returning through Recents redelivers the original intent, whose archive was already imported.
+                return;
+            }
+            var location = intent.GetDataString();
+            if (string.IsNullOrEmpty(location))
+            {
+                MajDebug.LogError(nameof(ChartImporter), "The view intent contains no archive URI");
+                return;
+            }
+            // An intent received before startup finishes is seen again as the activity's current intent.
+            if (!s_pendingOpenedArchives.Contains(location))
+            {
+                s_pendingOpenedArchives.Enqueue(location);
+            }
+        }
+
+        /// <summary>Imports one archive opened from another app and leaves the original file untouched.</summary>
+        /// <param name="location">The file or content URI of the archive.</param>
+        /// <returns>An operation that completes after the import, or after its failure has been logged.</returns>
+        /// <remarks>
+        /// The storage backend only accepts Storage Access Framework documents, while most apps share a file through
+        /// their own content provider. A content URI is therefore copied to a temporary directory first.
+        /// </remarks>
+        private static async ValueTask ImportOpenedArchiveAsync(string location)
+        {
+            StorageDirectory? copyDirectory = null;
+            try
+            {
+                var source = location;
+                if (location.StartsWith("content://", StringComparison.OrdinalIgnoreCase))
+                {
+                    MajInstances.SceneSwitcher.SetLoadingText("Importing...");
+                    await UniTask.Yield();
+                    copyDirectory = MajEnv.TempDirectory.CreateDirectory(Guid.NewGuid().ToString());
+                    source = AndroidContentArchive.CopyTo(location, copyDirectory);
+                }
+                var entry = FileSystem.GetEntry(source);
+                if (entry is null)
+                {
+                    MajDebug.LogError(nameof(ChartImporter), $"GetEntry failed for {location}");
+                    return;
+                }
+                await ImportArchiveAsync(entry, deleteSourceAfterImport: false);
+            }
+            catch (Exception e)
+            {
+                using var javaException = e as JavaInvocationException;
+                MajDebug.LogError(nameof(ChartImporter), $"Import FAILED: {location}\n{e}");
+            }
+            finally
+            {
+                if (copyDirectory is not null)
+                {
+                    TryDeleteDirectory(copyDirectory);
+                }
             }
         }
 
