@@ -1,3 +1,4 @@
+using PlaybackSettings = MajdataNet.Client.Models.PlaybackSettings;
 using Cysharp.Text;
 using Cysharp.Threading.Tasks;
 using MajdataPlay.Diagnostics;
@@ -9,6 +10,7 @@ using MajdataPlay.Numerics;
 using MajdataPlay.Recording;
 using MajdataPlay.Recording.Android;
 using MajdataPlay.Scenes.Game.Notes;
+using MajdataPlay.Scenes.Game.Notes.Behaviours;
 using MajdataPlay.Scenes.Game.Notes.Controllers;
 using MajdataPlay.Scenes.List;
 using MajdataPlay.Settings;
@@ -283,7 +285,6 @@ namespace MajdataPlay.Scenes.Game
             //print(MajInstances.GameManager.SelectedIndex);
             _screenRotationAngle = _systemSettings.Rendering.GameplayScreenRotationAngle;
             _songDetail = _gameInfo.Current;
-            _ioRecorder = IORecorder.CreateFor(_songDetail, IsPracticeMode, _systemSettings.Mod);
             HistoryScore = ScoreManager.GetScore(_songDetail, _listConfig.SelectedDiff);
             if (HistoryScore is not null)
             {
@@ -899,8 +900,12 @@ namespace MajdataPlay.Scenes.Game
             _noteLoader.SlidePathStyle = _userSettings.Display.SlidePathStyle;
             _noteLoader.ChartRotation = _chartRotation + (2 * (int)_screenRotationAngle);
 
-            //var loaderTask = noteLoader.LoadNotes(Chart);
-            var loaderTask = _noteLoader.LoadNotesIntoPoolAsync(_chart, _cts.Token);
+            // The chart now includes the cached and newly measured offsets. Capture them before the loader
+            // applies any random placement, so each mapping is recorded with the point that first used it.
+            _ioRecorder = IORecorder.CanRecord(_songDetail, IsPracticeMode, ModInfo)
+                ? new IORecorder(CapturePlaybackSettings())
+                : null;
+            var loaderTask = _noteLoader.LoadNotesIntoPoolAsync(_chart, _cts.Token, _ioRecorder);
             var lastPercent = 0f;
             while (!loaderTask.Status.IsCompleted())
             {
@@ -1432,6 +1437,38 @@ namespace MajdataPlay.Scenes.Game
                 }
             }
         }
+        /// <summary>Captures the settings used by the loaded chart and its note behaviors.</summary>
+        /// <returns>A per-play snapshot with offsets in seconds and the effective clockwise lane rotation.</returns>
+        internal PlaybackSettings CapturePlaybackSettings()
+        {
+            var game = _userSettings.Game;
+            var offsets = NoteDrop.GetJudgementOffsets(_userSettings, _systemSettings);
+            return new PlaybackSettings
+            {
+                AudioOffsetSec = _audioTimeOffsetSec,
+                DisplayOffsetSec = _displayOffsetSec,
+                JudgeOffsetSec = offsets.Judge,
+                TouchPanelOffsetSec = offsets.TouchPanel,
+                InputTimestampJudge = _systemSettings.Debug.InputTimestampJudge,
+                JudgeMode = IsClassicMode ? "classic" : "modern",
+                Mirror = game.Mirror switch
+                {
+                    MirrorOption.LRMirror => "lr",
+                    MirrorOption.UDMirror => "ud",
+                    _ => "off"
+                },
+                Rotation = (_noteLoader.ChartRotation + 8) % 8,
+                SlideSkipping = _chartSetting.SlideSkipping ?? game.SlideSkipping,
+                SubdivideSlideJudgeGrade = ModInfo.SubdivideSlideJudgeGrade,
+                ContinuousSlidePath = _noteLoader.SlidePathStyle == SlidePathStyle.Perfect,
+#if UNITY_ANDROID || UNITY_IOS
+                ButtonRingForTouch = false
+#else
+                ButtonRingForTouch = ModInfo.ButtonRingForTouch
+#endif
+            };
+        }
+
         /// <summary>Records the input that the notes are about to judge.</summary>
         private void RecordInput()
         {
@@ -1444,7 +1481,7 @@ namespace MajdataPlay.Scenes.Game
                 case GamePlayStatus.Blocking:
                 case GamePlayStatus.Running:
                     _ioRecorder.Record(InputManager.ButtonStatusInThisFrame, InputManager.SensorStatusInThisFrame,
-                        InputManager.ClicksInThisFrame, this);
+                        InputManager.ClicksInThisFrame, this, MajTimeline.DeltaTime);
                     break;
             }
         }
@@ -1747,7 +1784,7 @@ namespace MajdataPlay.Scenes.Game
             var result = _objectCounter.GetPlayRecord(_songDetail, _listConfig.SelectedDiff) with
             {
                 JudgeStyle = ModInfo.JudgeStyle,
-                InputRecords = _ioRecorder?.Finish()
+                PlaybackRecord = _objectCounter.AllFinished ? _ioRecorder?.Finish() : null
             };
             _gameInfo.RecordResult(result);
 

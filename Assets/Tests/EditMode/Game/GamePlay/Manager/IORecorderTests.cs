@@ -34,8 +34,8 @@ namespace MajdataPlay.Tests.Game.GamePlay.Manager
         /// <summary>The time in seconds during which input can arrive after the gameplay clock sample of its frame.</summary>
         private const double InputCutoffSeconds = 0.005;
 
-        /// <summary>The accepted rounding error of a mapped press in milliseconds.</summary>
-        private const int MappingTolerance = 1;
+        /// <summary>A frame delta independent of how much the music clock advances.</summary>
+        private const float FrameDelta = 0.0170123f;
 
         /// <summary>The recorder under test.</summary>
         private IORecorder _recorder = null!;
@@ -56,7 +56,7 @@ namespace MajdataPlay.Tests.Game.GamePlay.Manager
         [SetUp]
         public void SetUp()
         {
-            _recorder = new IORecorder();
+            _recorder = new IORecorder(new PlaybackSettings());
             _clock = new FakeNoteController();
             _clicks = new InputClickFrame();
             _buttons = new SwitchStatus[12];
@@ -65,377 +65,360 @@ namespace MajdataPlay.Tests.Game.GamePlay.Manager
 
         /// <summary>Checks that only an online song played outside practice without score-blocking mods is recorded.</summary>
         [Test]
-        public void CreateFor_AcceptsOnlyRegularOnlinePlays()
+        public void CanRecord_AcceptsOnlyRegularOnlinePlays()
         {
             using var temporary = new TemporaryDirectory();
             using var online = CreateOnlineSong(temporary);
             var local = new GamePlayFakeSongDetail();
 
-            Assert.That(IORecorder.CreateFor(online, false, new ModOptions()), Is.Not.Null, "Online");
-            Assert.That(IORecorder.CreateFor(online, false, new ModOptions { SlideNoHead = true }), Is.Not.Null, "Harmless mod");
-            Assert.That(IORecorder.CreateFor(local, false, new ModOptions()), Is.Null, "Local");
-            Assert.That(IORecorder.CreateFor(online, true, new ModOptions()), Is.Null, "Practice");
-            Assert.That(IORecorder.CreateFor(online, false, new ModOptions { PlaybackSpeed = 1.5f }), Is.Null, "Speed");
-            Assert.That(IORecorder.CreateFor(online, false, new ModOptions { AutoPlay = AutoplayModeOption.Enable }), Is.Null, "Autoplay");
+            var mods = new GameModInfo(new ModOptions(), new GameOptions());
+            Assert.That(IORecorder.CanRecord(online, false, mods), Is.True, "Online");
+            Assert.That(IORecorder.CanRecord(online, false, mods with { SlideNoHead = true }), Is.True, "Harmless mod");
+            Assert.That(IORecorder.CanRecord(local, false, mods), Is.False, "Local");
+            Assert.That(IORecorder.CanRecord(online, true, mods), Is.False, "Practice");
+            Assert.That(IORecorder.CanRecord(online, false, mods with { PlaybackSpeed = 1.5f }), Is.False, "Speed");
+            Assert.That(IORecorder.CanRecord(online, false, mods with { AutoPlay = AutoplayModeOption.Enable }), Is.False, "Autoplay");
+            Assert.That(IORecorder.CanRecord(online, false, mods with { JudgeStyle = JudgeStyleOption.GACHI }), Is.False, "Judge style");
+            Assert.That(IORecorder.CanRecord(online, false, mods with { AllBreak = true }), Is.False, "All break");
+            Assert.That(IORecorder.CanRecord(online, false, mods with { AllEx = true }), Is.False, "All EX");
+            Assert.That(IORecorder.CanRecord(online, false, mods with { AllTouch = true }), Is.False, "All touch");
         }
 
-        /// <summary>Checks that buttons follow 128 in cabinet order, including the function keys without click records.</summary>
+        /// <summary>Captures physical sensors and gameplay buttons, excluding all four function buttons.</summary>
         [Test]
-        public void Record_NumbersButtonsFrom128()
+        public void Record_GameplayZonesExcludeFunctionKeys()
         {
             Array.Fill(_buttons, SwitchStatus.On);
-
-            Step(1f);
-
-            var records = Finish();
-            Assert.That(records.Select(x => (int)x.InputId), Is.EqualTo(Enumerable.Range(128, 12)));
-            Assert.That(records.All(x => x.IsOn), Is.True);
-            Assert.That(records[(int)ButtonZone.P2].InputId, Is.EqualTo(139));
-        }
-
-        /// <summary>Checks that sensors use their logical area number with a single center.</summary>
-        [Test]
-        public void Record_NumbersSensorsByArea()
-        {
             Array.Fill(_sensors, SwitchStatus.On);
-
             Step(1f);
 
-            var records = Finish();
-            Assert.That(records.Select(x => (int)x.InputId), Is.EqualTo(Enumerable.Range(0, 33)));
-            Assert.That(records[(int)SensorArea.C].InputId, Is.EqualTo(16));
-            Assert.That(records[(int)SensorArea.E8].InputId, Is.EqualTo(32));
+            var records = Finish().Records;
+            Assert.That(records.Select(x => (int)x.InputId), Is.EqualTo(Enumerable.Range(128, 8).Concat(Enumerable.Range(0, 33))));
+            Assert.That(records.All(x => x.State == 2 && x.FrameIndex == 0 && x.PressTime == null), Is.True);
         }
 
-        /// <summary>Checks that clicks are read from the buffer of the same button or sensor.</summary>
+        /// <summary>Checks that the music and hold clocks survive sub-millisecond, negative and repeated idle frames.</summary>
         [Test]
-        public void Record_ReadsTheClicksOfTheMatchingInput()
+        public void Record_IncludesEveryFrameAndIndependentHoldDelta()
         {
+            Step(-0.0000991f);
+            Step(-0.0000991f);
+            Step(0);
+            _clock.ThisFrameSec = 0.000245f;
+            _recorder.Record(_buttons, _sensors, _clicks.AsReadOnly(), _clock, 0);
+
+            var play = Finish();
+            Assert.That(play.Version, Is.EqualTo(1));
+            Assert.That(play.Frames.Select(x => x.Time), Is.EqualTo(new[] { -0.0000991f, -0.0000991f, 0f, 0.000245f }));
+            Assert.That(play.Frames.Select(x => x.Delta), Is.EqualTo(new[] { FrameDelta, FrameDelta, FrameDelta, 0f }));
+            Assert.That(play.Records, Is.Empty);
+            Assert.That(play.Settings.RandomMaps, Is.Null);
+        }
+
+        /// <summary>Clicks keep physical mappings and processing frames even when judgment uses only the latter.</summary>
+        /// <param name="useTimestamp">Whether the game judges from the mapped timestamp.</param>
+        [TestCase(true)]
+        [TestCase(false)]
+        public void Record_MappedClicksKeepFrameAndUnroundedTime(bool useTimestamp)
+        {
+            _recorder = new IORecorder(new PlaybackSettings { InputTimestampJudge = useTimestamp });
             Step(1f);
             Step(1.02f);
             _buttons[(int)ButtonZone.A8] = SwitchStatus.On;
             _sensors[(int)SensorArea.E8] = SwitchStatus.On;
-            _clicks.GetButtonBuffer((int)ButtonZone.A8).Add(ClockTicks(1.025));
-            _clicks.GetSensorBuffer((int)SensorArea.E8).Add(ClockTicks(1.030));
-
+            var buttonTick = ClockTicks(1.0254321);
+            var sensorTick = ClockTicks(1.0158762);
+            _clicks.GetButtonBuffer((int)ButtonZone.A8).Add(buttonTick);
+            _clicks.GetSensorBuffer((int)SensorArea.E8).Add(sensorTick);
             Step(1.04f);
 
-            AssertRecords((FirstButton + 7, true, 1.025), (32, true, 1.030));
+            Assert.That(_clock.TryGetMusicTimeAt(buttonTick, out var buttonTime), Is.True);
+            Assert.That(_clock.TryGetMusicTimeAt(sensorTick, out var sensorTime), Is.True);
+            var play = Finish();
+            Assert.That(play.Settings.InputTimestampJudge, Is.EqualTo(useTimestamp));
+            Assert.That(play.Frames[2].Time, Is.EqualTo(1.04f));
+            AssertRecords((2, 135, 1, buttonTime), (2, 32, 1, sensorTime));
         }
 
-        /// <summary>Checks that states without clicks produce one event per change at the frame time.</summary>
+        /// <summary>State-only holds are not clicks and are written once even across silent updates.</summary>
         [Test]
-        public void Record_WritesOnlyStateChangesAtTheFrameTime()
-        {
-            Step(1f);
-            _sensors[3] = SwitchStatus.On;
-            Step(1.02f);
-            Step(1.04f);
-            _sensors[3] = SwitchStatus.Off;
-            Step(1.06f);
-            Step(1.08f);
-
-            AssertRecords((3, true, 1.02), (3, false, 1.06));
-        }
-
-        /// <summary>Checks that an input already held when recording starts is recorded as pressed once.</summary>
-        [Test]
-        public void Record_HeldAtTheStart_WritesAPress()
+        public void Record_HeldAtTheStartDoesNotInventAPress()
         {
             _buttons[2] = SwitchStatus.On;
-
             Step(1f);
+            Step(1.01f);
+            _buttons[2] = SwitchStatus.Off;
             Step(1.02f);
-
-            AssertRecords((FirstButton + 2, true, 1));
+            Step(1.03f);
+            AssertRecords((0, FirstButton + 2, 2, null), (2, FirstButton + 2, 0, null));
         }
 
-        /// <summary>Checks that a late press moves before newer events of other inputs.</summary>
+        /// <summary>Clicks are neither moved to earlier frames nor clamped to the last state change of their zone.</summary>
         [Test]
-        public void Record_LatePress_IsInsertedBeforeNewerEventsOfOtherInputs()
-        {
-            Step(1f);
-            _buttons[(int)ButtonZone.Test] = SwitchStatus.On;
-            _sensors[20] = SwitchStatus.On;
-            Step(1.02f);
-            _buttons[0] = SwitchStatus.On;
-            _clicks.GetButtonBuffer(0).Add(ClockTicks(1.015));
-
-            Step(1.04f);
-
-            AssertRecords((FirstButton, true, 1.015), (FirstButton + 8, true, 1.02), (20, true, 1.02));
-        }
-
-        /// <summary>Checks that simultaneous events stay in the order in which they were recorded.</summary>
-        [Test]
-        public void Record_EqualTimestamps_KeepTheRecordingOrder()
-        {
-            _sensors[5] = SwitchStatus.On;
-            Step(1f);
-            _buttons[1] = SwitchStatus.On;
-            _sensors[2] = SwitchStatus.On;
-
-            Step(1f);
-
-            AssertRecords((5, true, 1), (FirstButton + 1, true, 1), (2, true, 1));
-        }
-
-        /// <summary>Checks that a press dated before the last release of the same input is moved to that release.</summary>
-        [Test]
-        public void Record_LatePress_NeverPrecedesTheSameInput()
+        public void Record_LatePressRetainsAnEarlierMappedTime()
         {
             _sensors[4] = SwitchStatus.On;
             Step(1f);
             _sensors[4] = SwitchStatus.Off;
             Step(1.02f);
             _sensors[4] = SwitchStatus.On;
-            _clicks.GetSensorBuffer(4).Add(ClockTicks(1.01));
-
+            var tick = ClockTicks(1.01);
+            _clicks.GetSensorBuffer(4).Add(tick);
             Step(1.04f);
+            Assert.That(_clock.TryGetMusicTimeAt(tick, out var mapped), Is.True);
 
-            AssertRecords((4, true, 1), (4, false, 1.02), (4, true, 1.02));
+            AssertRecords((0, 4, 2, null), (1, 4, 0, null), (2, 4, 1, mapped));
         }
 
-        /// <summary>Checks that a clock stepping back keeps the events ordered.</summary>
+        /// <summary>Several contacts on one held input retain queue order without adding releases.</summary>
         [Test]
-        public void Record_ClockSteppingBack_KeepsTheOrder()
+        public void Record_SeveralClicksWhileHeldRemainInQueueOrder()
         {
-            _sensors[4] = SwitchStatus.On;
-            Step(1f);
-            _sensors[4] = SwitchStatus.Off;
-            _sensors[7] = SwitchStatus.On;
-
-            Step(0.5f);
-
-            AssertRecords((7, true, 0.5), (4, true, 1), (4, false, 1));
-        }
-
-        /// <summary>Checks that every press within one frame is recorded with a release in between.</summary>
-        [Test]
-        public void Record_SeveralClicks_WritesAReleaseBetweenPresses()
-        {
-            Step(1f);
-            Step(1.02f);
             _buttons[0] = SwitchStatus.On;
-            _clicks.GetButtonBuffer(0).AddRange(new[] { ClockTicks(1.025), ClockTicks(1.030), ClockTicks(1.035) });
-
-            Step(1.04f);
-
-            AssertRecords(
-                (FirstButton, true, 1.025),
-                (FirstButton, false, 1.030), (FirstButton, true, 1.030),
-                (FirstButton, false, 1.035), (FirstButton, true, 1.035));
-        }
-
-        /// <summary>Checks that a touchscreen press released within the frame is recorded although the state stays off.</summary>
-        [Test]
-        public void Record_ClickWhileTheStateStaysOff_WritesPressAndRelease()
-        {
             Step(1f);
             Step(1.02f);
-            _sensors[9] = SwitchStatus.Off;
-            _clicks.GetSensorBuffer(9).Add(ClockTicks(1.03));
-
+            var newer = ClockTicks(1.035);
+            var older = ClockTicks(1.025);
+            _clicks.GetButtonBuffer(0).AddRange(new[] { newer, older, 0 });
             Step(1.04f);
-            Step(1.06f);
+            Assert.That(_clock.TryGetMusicTimeAt(newer, out var first), Is.True);
+            Assert.That(_clock.TryGetMusicTimeAt(older, out var second), Is.True);
 
-            AssertRecords((9, true, 1.03), (9, false, 1.04));
+            AssertRecords((0, FirstButton, 2, null), (2, FirstButton, 1, first), (2, FirstButton, 1, second),
+                (2, FirstButton, 1, null));
         }
 
-        /// <summary>Checks that a press dated after the clock sample of its frame is not released before it.</summary>
+        /// <summary>Captures a press and release on the same frame, even after the clock sample but before cutoff.</summary>
         [Test]
-        public void Record_ClickAfterTheFrameTime_IsReleasedAtItsOwnTime()
+        public void Record_ClickAfterFrameSampleAndReleasedInThisFrame()
         {
-            Step(1f);
-            Step(1.02f);
-            _clicks.GetSensorBuffer(9).Add(ClockTicks(1.043));
+            Step(-0.04f);
+            Step(-0.02f);
+            var tick = ClockTicks(0.003);
+            _clicks.GetSensorBuffer(9).Add(tick);
+            Step(0f);
+            Assert.That(_clock.TryGetMusicTimeAt(tick, out var mapped), Is.True);
+            Assert.That(mapped, Is.GreaterThan(0f));
 
-            Step(1.04f);
-
-            AssertRecords((9, true, 1.043), (9, false, 1.043));
+            AssertRecords((2, 9, 1, mapped), (2, 9, 0, null));
         }
 
-        /// <summary>Checks that a second contact on a held input is recorded as a release and a press.</summary>
-        [Test]
-        public void Record_SecondContactWhileHeld_WritesReleaseAndPress()
-        {
-            _sensors[9] = SwitchStatus.On;
-            Step(1f);
-            Step(1.02f);
-            _clicks.GetSensorBuffer(9).Add(ClockTicks(1.03));
-
-            Step(1.04f);
-
-            AssertRecords((9, true, 1), (9, false, 1.03), (9, true, 1.03));
-        }
-
-        /// <summary>Checks that a press without a usable timestamp is recorded at the frame time.</summary>
+        /// <summary>Missing, old and post-cutoff timestamps are explicitly unmapped.</summary>
         /// <param name="clickSeconds">The gameplay time of the press, or zero for an undated press.</param>
         [TestCase(0)]
         [TestCase(0.9)]
         [TestCase(1.1)]
-        public void Record_ClickThatCannotBeMapped_UsesTheFrameTime(double clickSeconds)
+        public void Record_UnmappedClickHasNoPressTime(double clickSeconds)
         {
             Step(1f);
             Step(1.02f);
             _buttons[0] = SwitchStatus.On;
             _clicks.GetButtonBuffer(0).Add(clickSeconds == 0 ? 0 : ClockTicks(clickSeconds));
-
             Step(1.04f);
-
-            AssertRecords((FirstButton, true, 1.04));
+            AssertRecords((2, FirstButton, 1, null));
         }
 
-        /// <summary>Checks that input during the lead-in has negative timestamps.</summary>
+        /// <summary>Checks that negative press times retain the full mapped single-precision value.</summary>
         [Test]
-        public void Record_LeadIn_WritesNegativeTimestamps()
+        public void Record_LeadInHasNegativePressTimes()
         {
             Step(-2.5f);
             Step(-2.48f);
             _buttons[0] = SwitchStatus.On;
-            _clicks.GetButtonBuffer(0).Add(ClockTicks(-2.47));
+            var tick = ClockTicks(-2.470264);
+            _clicks.GetButtonBuffer(0).Add(tick);
             Step(-2.46f);
+            Assert.That(_clock.TryGetMusicTimeAt(tick, out var mapped), Is.True);
+            Assert.That(mapped, Is.LessThan(-2.47f));
             _buttons[0] = SwitchStatus.Off;
             Step(0.25f);
-
-            AssertRecords((FirstButton, true, -2.47), (FirstButton, false, 0.25));
+            AssertRecords((2, FirstButton, 1, mapped), (3, FirstButton, 0, null));
         }
 
-        /// <summary>Checks that the gameplay times closest to the limits of the timestamp are still recorded.</summary>
-        /// <param name="seconds">A time beyond the former limit, or the last single-precision time inside the range.</param>
-        /// <param name="milliseconds">The expected timestamp.</param>
-        [TestCase(300f, 300000)]
-        [TestCase(2147483.5f, 2147483500)]
-        [TestCase(-2147483.5f, -2147483500)]
-        public void Record_JustInsideTheTimestampRange_IsRecorded(float seconds, int milliseconds)
+        /// <summary>Checks the inclusive clock limits.</summary>
+        [Test]
+        public void Record_ClockLimitsAreInclusive()
         {
-            _sensors[0] = SwitchStatus.On;
-
-            Step(seconds);
-
-            Assert.That(Finish().Single().TimestampMs, Is.EqualTo(milliseconds));
+            StepWithoutMapping(-PlaybackRecord.MaxSeconds);
+            StepWithoutMapping(PlaybackRecord.MaxSeconds);
+            Assert.That(Finish().Frames, Has.Length.EqualTo(2));
         }
 
-        /// <summary>Checks that a time which cannot be represented discards the whole recording with one warning.</summary>
-        /// <param name="seconds">The gameplay time of the second event.</param>
-        [TestCase(2147483.75f)]
-        [TestCase(-2147483.75f)]
-        [TestCase(float.MaxValue)]
+        /// <summary>An invalid clock discards the recording regardless of whether the frame carries events.</summary>
+        /// <param name="seconds">The second frame's music time.</param>
+        [TestCase(-1f)]
+        [TestCase(86401f)]
+        [TestCase(-86401f)]
         [TestCase(float.PositiveInfinity)]
         [TestCase(float.NegativeInfinity)]
         [TestCase(float.NaN)]
-        public void Record_OutsideTheTimestampRange_DiscardsTheRecording(float seconds)
+        public void Record_InvalidClockDiscardsTheRecording(float seconds)
         {
             var warnings = CountWarnings(() =>
+            {
+                Step(1f);
+                StepWithoutMapping(seconds);
+                _sensors[0] = SwitchStatus.On;
+                Step(2f);
+                Assert.That(_recorder.Finish(), Is.Null);
+                Assert.That(_recorder.Finish(), Is.Null);
+            });
+            Assert.That(warnings, Is.EqualTo(1));
+        }
+
+        /// <summary>Checks that an invalid hold delta is not silently replaced by an estimated value.</summary>
+        /// <param name="delta">The elapsed time of the invalid update.</param>
+        [TestCase(-0.01f)]
+        [TestCase(86401f)]
+        [TestCase(float.NaN)]
+        public void Record_InvalidDeltaDiscardsTheRecording(float delta)
+        {
+            Step(0f);
+            _recorder.Record(_buttons, _sensors, _clicks.AsReadOnly(), _clock, delta);
+            Assert.That(_recorder.Finish(), Is.Null);
+        }
+
+        /// <summary>A malformed snapshot does not attach an incomplete recording to a valid score.</summary>
+        [Test]
+        public void Record_InvalidSettingsAndMissingZonesDiscardTheRecording()
+        {
+            var recorder = new IORecorder(new PlaybackSettings { JudgeOffsetSec = float.NaN });
+            recorder.Record(_buttons, _sensors, _clicks.AsReadOnly(), _clock, 0);
+            Assert.That(recorder.Finish(), Is.Null);
+            Step(0f);
+            _recorder.Record(_buttons, Array.Empty<SwitchStatus>(), _clicks.AsReadOnly(), _clock, 0);
+            Assert.That(_recorder.Finish(), Is.Null);
+        }
+
+        /// <summary>Snapshots the actual sensor permutations at the point where each one takes effect.</summary>
+        [Test]
+        public void RecordRandomMap_CopiesMappingsFromTheLoader()
+        {
+            var areas = Enumerable.Range(0, 33).ToDictionary(i => (SensorArea)i, i => (SensorArea)i);
+            _recorder.RecordRandomMap(0, areas);
+            areas[SensorArea.A2] = SensorArea.A1;
+            areas[SensorArea.A1] = SensorArea.A2;
+            _recorder.RecordRandomMap(7, areas);
+            Step(1f);
+            var maps = Finish().Settings.RandomMaps!;
+            Assert.That(maps.Select(x => x.PointIndex), Is.EqualTo(new[] { 0, 7 }));
+            Assert.That(maps[0].Areas, Is.EqualTo(Enumerable.Range(0, 33)));
+            Assert.That(maps[1].Areas, Is.EqualTo(new[] { 1, 0 }.Concat(Enumerable.Range(2, 31))));
+        }
+
+        /// <summary>Input and frame limits permit the last entry and reject the entire play on overflow.</summary>
+        /// <param name="frames">Whether to exercise the frame limit instead of the input limit.</param>
+        /// <param name="overflow">Whether to attempt one event or frame beyond the limit.</param>
+        [TestCase(false, false)]
+        [TestCase(false, true)]
+        [TestCase(true, false)]
+        [TestCase(true, true)]
+        public void Record_LimitsApplyToWholeRecording(bool frames, bool overflow)
+        {
+            if (frames)
+            {
+                for (var i = 0; i < PlaybackRecord.MaxFrames; i++)
+                {
+                    StepWithoutMapping(0);
+                }
+            }
+            else
             {
                 _sensors[0] = SwitchStatus.On;
-                Step(1f);
-                Array.Fill(_buttons, SwitchStatus.On);
-                Array.Fill(_sensors, SwitchStatus.Off);
-                StepWithoutMapping(seconds);
-                Array.Fill(_buttons, SwitchStatus.Off);
-                Step(2f);
-                Assert.That(_recorder.Finish(), Is.Null);
-                Assert.That(_recorder.Finish(), Is.Null);
-            });
+                for (var i = 0; i < PlaybackRecord.MaxRecords; i++)
+                {
+                    _clicks.GetSensorBuffer(0).Add(0);
+                }
+                Step(0);
+            }
 
-            Assert.That(warnings, Is.EqualTo(1));
-        }
-
-        /// <summary>Checks that frames without input changes may leave the timestamp range.</summary>
-        [Test]
-        public void Record_IdleOutsideTheTimestampRange_KeepsTheRecording()
-        {
-            _sensors[0] = SwitchStatus.On;
-            Step(1f);
-
-            Step(3000000f);
-
-            AssertRecords((0, true, 1));
-        }
-
-        /// <summary>Checks that a recording with exactly the largest number of events is complete.</summary>
-        [Test]
-        public void Record_AtTheEventLimit_KeepsTheRecording()
-        {
-            FillToTheLimit();
-
-            Assert.That(Finish().Length, Is.EqualTo(GameIORecord.MaxRecordsPerPlay));
-        }
-
-        /// <summary>Checks that one event beyond the limit discards the whole recording with one warning.</summary>
-        [Test]
-        public void Record_BeyondTheEventLimit_DiscardsTheRecording()
-        {
-            var warnings = CountWarnings(() =>
+            if (overflow)
             {
-                FillToTheLimit();
-                Array.Fill(_sensors, SwitchStatus.On);
-                Step(2f);
+                _sensors[0] = SwitchStatus.Off;
+                Step(1);
                 Assert.That(_recorder.Finish(), Is.Null);
-            });
-
-            Assert.That(warnings, Is.EqualTo(1));
+            }
+            else
+            {
+                var result = Finish();
+                Assert.That(result.Frames.Length, Is.EqualTo(frames ? PlaybackRecord.MaxFrames : 1));
+                Assert.That(result.Records.Length, Is.EqualTo(frames ? 0 : PlaybackRecord.MaxRecords));
+            }
         }
 
-        /// <summary>Checks that a play without input has an empty recording rather than none.</summary>
+        /// <summary>No judgment frames means no playback, even if a late update arrives after the first finish.</summary>
         [Test]
-        public void Finish_WithoutInput_ReturnsAnEmptyRecording()
+        public void Finish_WithoutAFrameReturnsNoPlayback()
         {
+            Assert.That(_recorder.Finish(), Is.Null);
             Step(1f);
-
-            var records = _recorder.Finish();
-
-            Assert.That(records.HasValue, Is.True);
-            Assert.That(records!.Value.Length, Is.EqualTo(0));
+            Assert.That(_recorder.Finish(), Is.Null);
         }
 
-        /// <summary>Checks that finishing again returns the same data and that later input changes nothing.</summary>
+        /// <summary>Finishing twice returns the same snapshot. Later input cannot modify the snapshot.</summary>
         [Test]
-        public void Finish_IsIdempotent_AndIgnoresLaterInput()
+        public void Finish_IsIdempotentAndIgnoresLaterInput()
         {
             _sensors[0] = SwitchStatus.On;
             Step(1f);
-            var first = _recorder.Finish();
+            var first = Finish();
             _sensors[0] = SwitchStatus.Off;
             _buttons[0] = SwitchStatus.On;
             Step(1.02f);
-
-            var second = _recorder.Finish();
-
-            Assert.That(second, Is.EqualTo(first));
-            AssertRecords((0, true, 1));
+            var second = Finish();
+            Assert.That(second, Is.SameAs(first));
+            Assert.That(second.Frames.Length, Is.EqualTo(1));
+            AssertRecords((0, 0, 2, null));
         }
 
-        /// <summary>Checks the order and the alternating states for arbitrary input.</summary>
+        /// <summary>Every randomly generated frame can be replayed with the same held bits and click counts.</summary>
         [Test]
-        public void Record_RandomInput_StaysOrderedAndAlternates()
+        public void Record_RandomInputPreservesThePublishedStateOfEachFrame()
         {
+            const int frames = 2000;
             var random = new System.Random(20261225);
-            for (var frame = 0; frame < 2000; frame++)
+            var expected = new (bool Held, int Clicks)[frames, InputClickFrame.SensorCount];
+            for (var frame = 0; frame < frames; frame++)
             {
                 var seconds = -1 + frame * 0.01;
-                for (var i = 0; i < InputClickFrame.SensorCount; i++)
+                for (var i = 0; i < _sensors.Length; i++)
                 {
                     _sensors[i] = random.Next(4) == 0 ? SwitchStatus.On : SwitchStatus.Off;
+                    var clicks = _clicks.GetSensorBuffer(i);
                     for (var count = random.Next(8) - 5; count > 0; count--)
                     {
-                        _clicks.GetSensorBuffer(i).Add(ClockTicks(seconds - random.NextDouble() * 0.025));
+                        clicks.Add(ClockTicks(seconds - random.NextDouble() * 0.025));
                     }
+                    expected[frame, i] = (_sensors[i] == SwitchStatus.On, clicks.Count);
                 }
                 Step((float)seconds);
             }
 
-            var records = Finish();
-
-            Assert.That(records.Length, Is.GreaterThan(10000));
-            Assert.That(records.Zip(records.Skip(1), (a, b) => a.TimestampMs <= b.TimestampMs).All(x => x), Is.True);
-            foreach (var input in records.GroupBy(x => x.InputId))
+            var records = Finish().Records;
+            var index = 0;
+            var held = new bool[_sensors.Length];
+            var counts = new int[_sensors.Length];
+            for (var frame = 0; frame < frames; frame++)
             {
-                var expected = Enumerable.Range(0, input.Count()).Select(x => x % 2 == 0);
-                Assert.That(input.Select(x => x.IsOn), Is.EqualTo(expected), $"Input {input.Key}");
-                Assert.That(input.Last().IsOn, Is.EqualTo(_sensors[input.Key] == SwitchStatus.On), $"Input {input.Key}");
+                Array.Clear(counts, 0, counts.Length);
+                while (index < records.Length && records[index].FrameIndex == frame)
+                {
+                    var input = records[index++];
+                    held[input.InputId] = input.State != 0;
+                    if (input.State == 1)
+                    {
+                        counts[input.InputId]++;
+                    }
+                }
+                for (var i = 0; i < _sensors.Length; i++)
+                {
+                    if (expected[frame, i] != (held[i], counts[i]))
+                    {
+                        Assert.Fail($"Held state or click count changed for sensor {i} at frame {frame}.");
+                    }
+                }
             }
+            Assert.That(index, Is.EqualTo(records.Length));
         }
 
         /// <summary>Checks that recording does not allocate while the initial capacity suffices.</summary>
@@ -499,41 +482,26 @@ namespace MajdataPlay.Tests.Game.GamePlay.Manager
         /// <summary>Passes the prepared input to the recorder and clears the clicks for the next frame.</summary>
         private void RecordFrame()
         {
-            _recorder.Record(_buttons, _sensors, _clicks.AsReadOnly(), _clock);
+            _recorder.Record(_buttons, _sensors, _clicks.AsReadOnly(), _clock, FrameDelta);
             _clicks.Clear();
         }
 
-        /// <summary>Records the largest number of events a play may have, leaving every input released.</summary>
-        private void FillToTheLimit()
+        /// <summary>Finishes a recording that should be complete.</summary>
+        /// <returns>The recording.</returns>
+        private PlaybackRecord Finish()
         {
-            // The first press, a release and a press for each further one, and the release at the end of the frame.
-            for (var i = 0; i < GameIORecord.MaxRecordsPerPlay / 2; i++)
-            {
-                _clicks.GetSensorBuffer(0).Add(0);
-            }
-            Step(1f);
+            var result = _recorder.Finish();
+            Assert.That(result, Is.Not.Null, "The recording is incomplete");
+            return result!;
         }
 
-        /// <summary>Finishes the recording and copies its events.</summary>
-        /// <returns>The recorded events.</returns>
-        private InputRecord[] Finish()
+        /// <summary>Checks both clocks, the physical zones and all state codes in processing order.</summary>
+        /// <param name="expected">The frame, input ID, state and optional mapped time of each event.</param>
+        private void AssertRecords(params (int Frame, int InputId, int State, float? PressTime)[] expected)
         {
-            var records = _recorder.Finish();
-            Assert.That(records.HasValue, Is.True, "The recording is incomplete");
-            return records!.Value.ToArray();
-        }
-
-        /// <summary>Finishes the recording and compares its events in order.</summary>
-        /// <param name="expected">The expected input numbers, states and gameplay times in seconds.</param>
-        private void AssertRecords(params (int InputId, bool IsOn, double Seconds)[] expected)
-        {
-            var records = Finish();
-            Assert.That(records.Select(x => ((int)x.InputId, x.IsOn)), Is.EqualTo(expected.Select(x => (x.InputId, x.IsOn))));
-            for (var i = 0; i < expected.Length; i++)
-            {
-                var milliseconds = expected[i].Seconds * 1000;
-                Assert.That(records[i].TimestampMs, Is.EqualTo(milliseconds).Within(MappingTolerance), $"Event {i}");
-            }
+            var records = Finish().Records;
+            var actual = records.Select(x => (x.FrameIndex, (int)x.InputId, (int)x.State, x.PressTime));
+            Assert.That(actual, Is.EqualTo(expected));
         }
 
         /// <summary>Counts the warnings the recorder logs while an action runs.</summary>

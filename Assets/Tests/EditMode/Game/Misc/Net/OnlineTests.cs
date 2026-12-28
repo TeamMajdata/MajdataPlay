@@ -1,3 +1,4 @@
+using Sdk = MajdataNet.Client.Models;
 using ChartChangeKind = MajdataNet.Client.Models.ChartChangeKind;
 using CommentSort = MajdataNet.Client.Models.CommentSort;
 using UserProfile = MajdataNet.Client.Models.UserProfile;
@@ -33,7 +34,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
     public class OnlineTests
     {
         /// <summary>The text identifying the warning about a score refused as too large.</summary>
-        private const string TooLargeWarning = "refused the score with its IO records as too large";
+        private const string TooLargeWarning = "refused the score with its recording as too large";
 
         /// <summary>The stub HTTP clients.</summary>
         private StubHttpScope _http = null!;
@@ -1375,7 +1376,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 {
                     var body = JObject.Parse(request.Body);
                     Assert.That((int?)body["judge_style"], Is.EqualTo(2));
-                    Assert.That(body.ContainsKey("records"), Is.False);
+                    Assert.That(body.ContainsKey("playback_record"), Is.False);
                     var detail = body["detail"]!;
                     Assert.That(JToken.DeepEquals(detail["tap"], expectedTap), Is.True, request.Body);
                     Assert.That((int?)detail["hold"]!["perfect"], Is.EqualTo(16));
@@ -1389,7 +1390,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
         /// <summary>Checks that the level route carries the IO events in play order with the exact protocol fields.</summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]
-        public IEnumerator PostScoreAsync_LevelRouteSendsInputRecords()
+        public IEnumerator PostScoreAsync_LevelRouteSendsPlayback()
         {
             return UniTask.ToCoroutine(async () =>
             {
@@ -1397,21 +1398,21 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 _http.RespondWith(HttpStatusCode.OK);
                 var score = new MaiScore { LevelHash = new string('a', 64) };
 
-                Assert.That((await song.Activity.SubmitScoreAsync(score, ChartLevel.Master, CreateInputRecords())).IsSuccess, Is.True);
+                Assert.That((await song.Activity.SubmitScoreAsync(score, ChartLevel.Master, CreatePlayback())).IsSuccess, Is.True);
 
                 var request = _http.Requests.Single();
                 Assert.That(request.Uri.AbsolutePath, Is.EqualTo($"/api/maiscore/level/{score.LevelHash}"));
                 var body = JObject.Parse(request.Body);
                 Assert.That(body.Properties().Select(property => property.Name),
-                    Is.EquivalentTo(new[] { "chartId", "acc", "dxScore", "comboState", "records" }));
-                AssertInputRecords(body);
+                    Is.EquivalentTo(new[] { "chartId", "acc", "dxScore", "comboState", "playback_record" }));
+                AssertPlayback(body);
             });
         }
 
         /// <summary>Checks that the legacy fallback carries the same IO events as the unsupported level route.</summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]
-        public IEnumerator PostScoreAsync_LegacyFallbackSendsInputRecords()
+        public IEnumerator PostScoreAsync_LegacyFallbackSendsPlayback()
         {
             return UniTask.ToCoroutine(async () =>
             {
@@ -1421,20 +1422,20 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                     : StubHttpScope.Respond(HttpStatusCode.OK, string.Empty);
                 var score = new MaiScore { LevelHash = new string('a', 64) };
 
-                Assert.That((await song.Activity.SubmitScoreAsync(score, ChartLevel.Master, CreateInputRecords())).IsSuccess, Is.True);
+                Assert.That((await song.Activity.SubmitScoreAsync(score, ChartLevel.Master, CreatePlayback())).IsSuccess, Is.True);
 
                 var requests = _http.Requests;
                 Assert.That(requests, Has.Length.EqualTo(2));
-                AssertInputRecords(JObject.Parse(requests[0].Body));
+                AssertPlayback(JObject.Parse(requests[0].Body));
                 Assert.That(requests[1].Uri.AbsolutePath, Is.EqualTo($"/api/maichart/{song.Id}/score"));
                 var legacy = JObject.Parse(requests[1].Body);
                 Assert.That(legacy.Properties().Select(property => property.Name),
-                    Is.EquivalentTo(new[] { "hash", "chartLevel", "acc", "dxScore", "comboState", "records" }));
-                AssertInputRecords(legacy);
+                    Is.EquivalentTo(new[] { "hash", "chartLevel", "acc", "dxScore", "comboState", "playback_record" }));
+                AssertPlayback(legacy);
             });
         }
 
-        /// <summary>Checks on both routes that a missing recording is omitted and an empty recording is sent as an empty array.</summary>
+        /// <summary>Checks on both routes that a missing recording is omitted and an idle recording retains its frames.</summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]
         public IEnumerator PostScoreAsync_DistinguishesMissingAndEmptyRecording()
@@ -1447,10 +1448,13 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 foreach (var score in scores)
                 {
                     Assert.That((await song.Activity.SubmitScoreAsync(score, ChartLevel.Master, null)).IsSuccess, Is.True);
-                    Assert.That(JObject.Parse(_http.Requests.Last().Body).ContainsKey("records"), Is.False);
+                    Assert.That(JObject.Parse(_http.Requests.Last().Body).ContainsKey("playback_record"), Is.False);
 
-                    Assert.That((await song.Activity.SubmitScoreAsync(score, ChartLevel.Master, ReadOnlyMemory<InputRecord>.Empty)).IsSuccess, Is.True);
-                    var records = JObject.Parse(_http.Requests.Last().Body)["records"];
+                    var idle = new Sdk.PlaybackRecord { Frames = new[] { new Sdk.PlaybackFrame { Time = 1f, Delta = 0.016f } } };
+                    Assert.That((await song.Activity.SubmitScoreAsync(score, ChartLevel.Master, idle)).IsSuccess, Is.True);
+                    var playback = JObject.Parse(_http.Requests.Last().Body)["playback_record"]!;
+                    Assert.That(playback["frames"]!.Count(), Is.EqualTo(1));
+                    var records = playback["records"];
                     Assert.That(records?.Type, Is.EqualTo(JTokenType.Array));
                     Assert.That(records!.Count(), Is.EqualTo(0));
                 }
@@ -1477,17 +1481,17 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                     JudgeDetail = JudgeRecords.Detail(tap: JudgeRecords.Info((JudgeGrade.Perfect, 14)))
                 };
 
-                Assert.That((await song.Activity.SubmitScoreAsync(score, ChartLevel.Master, CreateInputRecords())).IsSuccess, Is.True);
+                Assert.That((await song.Activity.SubmitScoreAsync(score, ChartLevel.Master, CreatePlayback())).IsSuccess, Is.True);
 
                 var requests = _http.Requests;
                 Assert.That(requests, Has.Length.EqualTo(2));
                 Assert.That(requests[1].Uri, Is.EqualTo(requests[0].Uri));
                 var refused = JObject.Parse(requests[0].Body);
-                AssertInputRecords(refused);
+                AssertPlayback(refused);
                 Assert.That((int?)refused["judge_style"], Is.Zero);
                 Assert.That((int?)refused["detail"]!["tap"]!["perfect"], Is.EqualTo(14));
-                refused.Remove("records");
-                Assert.That(JToken.DeepEquals(JObject.Parse(requests[1].Body), refused), Is.True, "Only the records are dropped.");
+                refused.Remove("playback_record");
+                Assert.That(JToken.DeepEquals(JObject.Parse(requests[1].Body), refused), Is.True, "Only the recording is dropped.");
                 Assert.That(CountQueuedWarnings(TooLargeWarning) - warningsBefore, Is.EqualTo(1));
             });
         }
@@ -1506,19 +1510,19 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                     {
                         return StubHttpScope.Respond(HttpStatusCode.NotFound, string.Empty);
                     }
-                    var hasRecords = JObject.Parse(_http.Requests.Last().Body).ContainsKey("records");
+                    var hasRecords = JObject.Parse(_http.Requests.Last().Body).ContainsKey("playback_record");
                     return StubHttpScope.Respond(hasRecords ? HttpStatusCode.RequestEntityTooLarge : HttpStatusCode.OK, string.Empty);
                 };
                 var score = new MaiScore { LevelHash = new string('a', 64) };
 
-                Assert.That((await song.Activity.SubmitScoreAsync(score, ChartLevel.Master, CreateInputRecords())).IsSuccess, Is.True);
+                Assert.That((await song.Activity.SubmitScoreAsync(score, ChartLevel.Master, CreatePlayback())).IsSuccess, Is.True);
 
                 var levelPath = $"/api/maiscore/level/{score.LevelHash}";
                 var legacyPath = $"/api/maichart/{song.Id}/score";
                 var requests = _http.Requests;
                 Assert.That(requests.Select(request => request.Uri.AbsolutePath),
                     Is.EqualTo(new[] { levelPath, legacyPath, levelPath, legacyPath }));
-                Assert.That(requests.Select(request => JObject.Parse(request.Body).ContainsKey("records")),
+                Assert.That(requests.Select(request => JObject.Parse(request.Body).ContainsKey("playback_record")),
                     Is.EqualTo(new[] { true, true, false, false }));
             });
         }
@@ -1534,7 +1538,7 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 _http.RespondWith(HttpStatusCode.RequestEntityTooLarge);
                 var score = new MaiScore { LevelHash = new string('a', 64) };
 
-                var result = await song.Activity.SubmitScoreAsync(score, ChartLevel.Master, CreateInputRecords());
+                var result = await song.Activity.SubmitScoreAsync(score, ChartLevel.Master, CreatePlayback());
 
                 Assert.That(result.IsSuccess, Is.False);
                 Assert.That(result.StatusCode, Is.EqualTo(HttpStatusCode.RequestEntityTooLarge));
@@ -1555,14 +1559,14 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 {
                     _http.RespondWith(status);
                     var before = _http.Requests.Length;
-                    var rejected = await song.Activity.SubmitScoreAsync(score, ChartLevel.Master, CreateInputRecords());
+                    var rejected = await song.Activity.SubmitScoreAsync(score, ChartLevel.Master, CreatePlayback());
                     Assert.That(rejected.StatusCode, Is.EqualTo(status));
                     Assert.That(_http.Requests.Length - before, Is.EqualTo(1), $"Status {status}");
                 }
 
                 _http.Responder = _ => throw new HttpRequestException("offline");
                 var beforeTransport = _http.Requests.Length;
-                var failed = await song.Activity.SubmitScoreAsync(score, ChartLevel.Master, CreateInputRecords());
+                var failed = await song.Activity.SubmitScoreAsync(score, ChartLevel.Master, CreatePlayback());
                 Assert.That(failed.Error!.OutcomeUnknown, Is.True);
                 Assert.That(_http.Requests.Length - beforeTransport, Is.EqualTo(1), "Transport failure");
 
@@ -1590,13 +1594,13 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                 };
                 var score = new MaiScore { LevelHash = new string('a', 64) };
 
-                await AssertCanceledAsync(song.Activity.SubmitScoreAsync(score, ChartLevel.Master, CreateInputRecords(), cancellation.Token).AsTask());
+                await AssertCanceledAsync(song.Activity.SubmitScoreAsync(score, ChartLevel.Master, CreatePlayback(), cancellation.Token).AsTask());
 
                 Assert.That(_http.Requests, Has.Length.EqualTo(1));
             });
         }
 
-        /// <summary>Checks that the longest accepted recording stays within the server's 12 MiB request limit.</summary>
+        /// <summary>Checks that a full recording fits the server's 32 MiB JSON limit, including randomized placements.</summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]
         public IEnumerator PostScoreAsync_LongestRecordingFitsRequestLimit()
@@ -1605,8 +1609,26 @@ namespace MajdataPlay.Tests.Game.Misc.Net
             {
                 using var song = CreateSong();
                 _http.RespondWith(HttpStatusCode.OK);
-                var records = new InputRecord[MajdataNet.Client.Models.GameIORecord.MaxRecordsPerPlay];
-                Array.Fill(records, new InputRecord(byte.MaxValue, true, int.MinValue));
+                var frames = new Sdk.PlaybackFrame[Sdk.PlaybackRecord.MaxFrames];
+                var records = new Sdk.PlaybackInput[Sdk.PlaybackRecord.MaxRecords];
+                const float duration = 1.2345679e-20f;
+                Array.Fill(frames, new Sdk.PlaybackFrame { Time = -duration, Delta = duration });
+                Array.Fill(records, new Sdk.PlaybackInput
+                {
+                    FrameIndex = frames.Length - 1,
+                    InputId = 135,
+                    State = 1,
+                    PressTime = -duration
+                });
+                var areas = Enumerable.Range(0, 33).ToArray();
+                var randomMaps = Enumerable.Range(0, Sdk.PlaybackRecord.MaxRandomMaps)
+                    .Select(index => new Sdk.PlaybackRandomMap { PointIndex = index, Areas = areas }).ToArray();
+                var playback = new Sdk.PlaybackRecord
+                {
+                    Frames = frames,
+                    Records = records,
+                    Settings = new Sdk.PlaybackSettings { RandomMaps = randomMaps }
+                };
                 var score = new MaiScore
                 {
                     LevelHash = new string('a', 64),
@@ -1614,37 +1636,75 @@ namespace MajdataPlay.Tests.Game.Misc.Net
                     JudgeDetail = JudgeRecords.Detail(tap: JudgeRecords.Info((JudgeGrade.Perfect, records.Length)))
                 };
 
-                Assert.That((await song.Activity.SubmitScoreAsync(score, ChartLevel.Master, records)).IsSuccess, Is.True);
-
+                Assert.That((await song.Activity.SubmitScoreAsync(score, ChartLevel.Master, playback)).IsSuccess, Is.True);
                 // The body is ASCII, so its length equals the number of bytes sent.
-                Assert.That(_http.Requests.Single().Body.Length, Is.LessThanOrEqualTo(12 * 1024 * 1024));
+                Assert.That(_http.Requests.Single().Body.Length, Is.LessThanOrEqualTo(32 * 1024 * 1024));
             });
         }
 
-        /// <summary>Creates a recording with sensors, buttons, both states, a lead-in time and the largest timestamp.</summary>
-        /// <returns>The events in occurrence order.</returns>
-        private static ReadOnlyMemory<InputRecord> CreateInputRecords()
+        /// <summary>Creates a short play with a mapped click, a held zone and a frame without changes.</summary>
+        /// <returns>A playback record in processing order.</returns>
+        private static Sdk.PlaybackRecord CreatePlayback()
         {
-            return new[]
+            return new Sdk.PlaybackRecord
             {
-                new InputRecord(16, true, -12345),
-                new InputRecord(139, true, 0),
-                new InputRecord(16, false, 0),
-                new InputRecord(139, false, int.MaxValue)
+                Settings = new Sdk.PlaybackSettings
+                {
+                    AudioOffsetSec = 0.03125f,
+                    InputTimestampJudge = false,
+                    ContinuousSlidePath = true
+                },
+                Frames = new[]
+                {
+                    new Sdk.PlaybackFrame { Time = -0.125f, Delta = 0.015625f },
+                    new Sdk.PlaybackFrame { Time = -0.0625f, Delta = 0.0625f },
+                    new Sdk.PlaybackFrame { Time = 0.03125f, Delta = 0.0625f }
+                },
+                Records = new[]
+                {
+                    new Sdk.PlaybackInput { FrameIndex = 0, InputId = 16, State = 1, PressTime = -0.125125f },
+                    new Sdk.PlaybackInput { FrameIndex = 2, InputId = 135, State = 2 },
+                    new Sdk.PlaybackInput { FrameIndex = 2, InputId = 16, State = 1 },
+                    new Sdk.PlaybackInput { FrameIndex = 2, InputId = 16, State = 0 }
+                }
             };
         }
 
-        /// <summary>Checks the wire form of the recording from <see cref="CreateInputRecords"/>.</summary>
+        /// <summary>Checks every field sent from the playback fixture to either score endpoint.</summary>
         /// <param name="body">The submitted JSON body.</param>
-        private static void AssertInputRecords(JObject body)
+        private static void AssertPlayback(JObject body)
         {
-            var expected = JArray.Parse(@"[
-                { ""version"": 1, ""inputId"": 16, ""state"": 1, ""timestampMs"": -12345 },
-                { ""version"": 1, ""inputId"": 139, ""state"": 1, ""timestampMs"": 0 },
-                { ""version"": 1, ""inputId"": 16, ""state"": 0, ""timestampMs"": 0 },
-                { ""version"": 1, ""inputId"": 139, ""state"": 0, ""timestampMs"": 2147483647 }
-            ]");
-            Assert.That(JToken.DeepEquals(body["records"], expected), Is.True, $"Unexpected records: {body["records"]}");
+            var expected = JObject.Parse(@"{
+                ""version"":1,
+                ""settings"":{
+                    ""audio_offset_sec"":0.03125, ""display_offset_sec"":0,
+                    ""judge_offset_sec"":0, ""touch_panel_offset_sec"":0,
+                    ""input_timestamp_judge"":false, ""judge_mode"":""modern"",
+                    ""mirror"":""off"", ""rotation"":0, ""slide_skipping"":true,
+                    ""subdivide_slide_judge_grade"":false, ""button_ring_for_touch"":false,
+                    ""continuous_slide_path"":true
+                },
+                ""frames"":[
+                    {""time"":-0.125,""delta"":0.015625},
+                    {""time"":-0.0625,""delta"":0.0625},
+                    {""time"":0.03125,""delta"":0.0625}
+                ],
+                ""records"":[
+                    {""frame_index"":0,""input_id"":16,""state"":1,""press_time"":-0.125125},
+                    {""frame_index"":2,""input_id"":135,""state"":2},
+                    {""frame_index"":2,""input_id"":16,""state"":1},
+                    {""frame_index"":2,""input_id"":16,""state"":0}
+                ]
+            }");
+            Assert.That(body.ContainsKey("records"), Is.False);
+            var playback = body["playback_record"]!;
+            // Mono may write more decimal digits than CoreCLR for the same binary32 press.
+            var actualPress = playback["records"]![0]!["press_time"]!;
+            var expectedPress = expected["records"]![0]!["press_time"]!;
+            Assert.That(actualPress.Type, Is.EqualTo(JTokenType.Float));
+            Assert.That((float)actualPress, Is.EqualTo((float)expectedPress));
+            expectedPress.Replace(actualPress.DeepClone());
+            Assert.That(JToken.DeepEquals(playback, expected), Is.True, body.ToString());
         }
 
         /// <summary>Counts queued warnings about submitting a score through an older API.</summary>

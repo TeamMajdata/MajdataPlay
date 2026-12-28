@@ -1,3 +1,4 @@
+using PlaybackSettings = MajdataNet.Client.Models.PlaybackSettings;
 using Cysharp.Threading.Tasks;
 using System;
 using System.Collections.Generic;
@@ -47,6 +48,7 @@ namespace MajdataPlay.Tests.Game.GamePlay.Manager
         {
             _objects = new TestObjects();
             _settings = new GamePlaySettingsScope();
+            _settings.SetDeltaTime(0.016543f);
             _savedLastUpdateTime = PrivateMember.GetStaticField<TimeSpan>(typeof(MajTimeline), "_lastUpdateTime");
             _manager = _objects.Add<GamePlayManager>();
             PrivateMember.SetField(_manager, "_userSettings", _settings.UserSettings);
@@ -367,6 +369,88 @@ namespace MajdataPlay.Tests.Game.GamePlay.Manager
             Assert.That(info.GetLastResult().SongDetail, Is.SameAs(song));
         }
 
+        /// <summary>Captures actual applied offsets independently of subsequent changes to user and chart settings.</summary>
+        /// <param name="unit">The units applied to the settings before this play.</param>
+        /// <param name="mirror">The requested mirror operation.</param>
+        /// <param name="wireMirror">The corresponding wire value.</param>
+        [TestCase(OffsetUnitOption.Frame, MirrorOption.UDMirror, "ud")]
+        [TestCase(OffsetUnitOption.Second, MirrorOption.LRMirror, "lr")]
+        [TestCase(OffsetUnitOption.Second, MirrorOption.Off, "off")]
+        public void CapturePlaybackSettings_PreservesEffectiveValues(OffsetUnitOption unit, MirrorOption mirror, string wireMirror)
+        {
+            var user = _settings.UserSettings;
+            var debug = _settings.SystemSettings.Debug;
+            user.Judge.OffsetUnit = unit;
+            user.Judge.Mode = JudgeModeOption.Classic;
+            user.Judge.AudioOffset = 0.25f;
+            user.Judge.JudgeOffset = -0.4f;
+            user.Judge.TouchPanelOffset = 0.0123f;
+            user.Game.Mirror = mirror;
+            user.Game.Rotation = -7;
+            user.Game.SlideSkipping = true;
+            debug.DisplayOffset = 0.15f;
+            debug.InputTimestampJudge = false;
+
+            var scale = unit == OffsetUnitOption.Second ? 1f : MajEnv.FRAME_LENGTH_SEC;
+            var chart = new ChartSetting { SlideSkipping = false, AudioOffset = 0.5f };
+            var loader = _objects.Add<NoteLoader>();
+            loader.ChartRotation = -5;
+            loader.SlidePathStyle = SlidePathStyle.Perfect;
+            var mods = new GameModInfo { ButtonRingForTouch = true, SubdivideSlideJudgeGrade = true };
+            PrivateMember.SetProperty(_manager, nameof(GamePlayManager.ModInfo), mods);
+            PrivateMember.SetField(_manager, "_noteLoader", loader);
+            PrivateMember.SetField(_manager, "_chartSetting", chart);
+            PrivateMember.SetField(_manager, "_audioTimeOffsetSec", 0.017812345f);
+            PrivateMember.SetField(_manager, "_displayOffsetSec", debug.DisplayOffset * scale);
+
+            var settings = _manager.CapturePlaybackSettings();
+            chart.AudioOffset = 0;
+            chart.SlideSkipping = null;
+            user.Judge.Mode = JudgeModeOption.Modern;
+            debug.InputTimestampJudge = true;
+            loader.SlidePathStyle = SlidePathStyle.Medium;
+
+            Assert.That(settings.AudioOffsetSec, Is.EqualTo(0.017812345f));
+            Assert.That(settings.DisplayOffsetSec, Is.EqualTo(0.15f * scale));
+            Assert.That(settings.JudgeOffsetSec, Is.EqualTo((-0.4f + 0.15f) * scale));
+            Assert.That(settings.TouchPanelOffsetSec, Is.EqualTo(0.0123f * scale));
+            Assert.That(settings.InputTimestampJudge, Is.False);
+            Assert.That(settings.JudgeMode, Is.EqualTo("classic"));
+            Assert.That(settings.Mirror, Is.EqualTo(wireMirror));
+            Assert.That(settings.Rotation, Is.EqualTo(3));
+            Assert.That(settings.SlideSkipping, Is.False);
+            Assert.That(settings.SubdivideSlideJudgeGrade, Is.True);
+            Assert.That(settings.ContinuousSlidePath, Is.True);
+#if UNITY_ANDROID || UNITY_IOS
+            Assert.That(settings.ButtonRingForTouch, Is.False);
+#else
+            Assert.That(settings.ButtonRingForTouch, Is.True);
+#endif
+            var next = _manager.CapturePlaybackSettings();
+            Assert.That(next.SlideSkipping, Is.True);
+            Assert.That(next.JudgeMode, Is.EqualTo("modern"));
+            Assert.That(next.InputTimestampJudge, Is.True);
+            Assert.That(next.ContinuousSlidePath, Is.False);
+        }
+
+        /// <summary>Checks that a partial score does not expose a recording that ends prematurely.</summary>
+        [Test]
+        public void CalculateScore_UnfinishedChartHasNoPlayback()
+        {
+            var song = new GamePlayFakeSongDetail();
+            var info = new GameInfo(GameMode.Normal, new ISongDetail[] { song }, new[] { ChartLevel.Expert });
+            var counter = CreateCounter();
+            PrivateMember.SetProperty(counter, nameof(ObjectCounter.TapSum), 1);
+            PrivateMember.SetField(_manager, "_objectCounter", counter);
+            PrivateMember.SetField(_manager, "_gameInfo", info);
+            PrivateMember.SetField(_manager, "_songDetail", song);
+            PrivateMember.SetField(_manager, "_ioRecorder", new IORecorder(new PlaybackSettings()));
+            PrivateMember.SetProperty(_manager, nameof(GamePlayManager.State), GamePlayStatus.Running);
+            RecordPressedButton();
+            PrivateMember.Invoke(_manager, "CalculateScore", false);
+            Assert.That(info.GetLastResult().PlaybackRecord, Is.Null);
+        }
+
         /// <summary>Checks that the result carries the input recording, also when the score is calculated again.</summary>
         [Test]
         public void CalculateScore_CarriesTheInputRecording()
@@ -378,17 +462,18 @@ namespace MajdataPlay.Tests.Game.GamePlay.Manager
             PrivateMember.SetField(_manager, "_songDetail", song);
 
             PrivateMember.Invoke(_manager, "CalculateScore", false);
-            Assert.That(info.GetLastResult().InputRecords, Is.Null, "A play without a recorder");
+            Assert.That(info.GetLastResult().PlaybackRecord, Is.Null, "A play without a recorder");
 
-            PrivateMember.SetField(_manager, "_ioRecorder", new IORecorder());
+            PrivateMember.SetField(_manager, "_ioRecorder", new IORecorder(new PlaybackSettings()));
             PrivateMember.SetProperty(_manager, nameof(GamePlayManager.State), GamePlayStatus.Running);
             RecordPressedButton();
             var result = (GameResult)PrivateMember.Invoke(_manager, "CalculateScore", false)!;
             PrivateMember.Invoke(_manager, "CalculateScore", false);
 
-            Assert.That(result.InputRecords!.Value.Length, Is.EqualTo(1));
-            Assert.That(result.InputRecords.Value.Span[0].InputId, Is.EqualTo(128));
-            Assert.That(info.GetLastResult().InputRecords, Is.EqualTo(result.InputRecords));
+            Assert.That(result.PlaybackRecord!.Records.Length, Is.EqualTo(1));
+            Assert.That(result.PlaybackRecord.Records[0].InputId, Is.EqualTo(128));
+            Assert.That(result.PlaybackRecord.Frames[0].Delta, Is.EqualTo(0.016543f));
+            Assert.That(info.GetLastResult().PlaybackRecord, Is.EqualTo(result.PlaybackRecord));
         }
 
         /// <summary>Checks that input is recorded only while the chart is being played.</summary>
@@ -402,13 +487,15 @@ namespace MajdataPlay.Tests.Game.GamePlay.Manager
         [TestCase(GamePlayStatus.Ended, 0)]
         public void RecordInput_FollowsTheState(GamePlayStatus state, int count)
         {
-            var recorder = new IORecorder();
+            var recorder = new IORecorder(new PlaybackSettings());
             PrivateMember.SetField(_manager, "_ioRecorder", recorder);
             PrivateMember.SetProperty(_manager, nameof(GamePlayManager.State), state);
 
             RecordPressedButton();
 
-            Assert.That(recorder.Finish()!.Value.Length, Is.EqualTo(count));
+            var recording = recorder.Finish();
+            Assert.That(recording?.Frames.Length ?? 0, Is.EqualTo(count));
+            Assert.That(recording?.Records.Length ?? 0, Is.EqualTo(count));
         }
 
         /// <summary>Checks that a frame records its input after advancing the clock, so a change has the new frame's time.</summary>
@@ -422,7 +509,7 @@ namespace MajdataPlay.Tests.Game.GamePlay.Manager
 
             StepFrame(input.Clock, 1.02);
 
-            AssertFirstButtonPress(recorder, 1.02);
+            AssertFirstButtonPress(recorder, 1.02f, null);
         }
 
         /// <summary>Checks that a dated press of the published input frame is recorded at its own time.</summary>
@@ -440,7 +527,7 @@ namespace MajdataPlay.Tests.Game.GamePlay.Manager
 
             StepFrame(input.Clock, 1.04);
 
-            AssertFirstButtonPress(recorder, 1.03);
+            AssertFirstButtonPress(recorder, 1.04f, 1.03f);
         }
 
         /// <summary>Checks the source-time practice window at different speeds and track boundaries.</summary>
@@ -553,7 +640,7 @@ namespace MajdataPlay.Tests.Game.GamePlay.Manager
             time.progress = _objects.Add<Slider>("Progress", time.transform);
             PrivateMember.SetField(time, "_noteController", _manager);
 
-            var recorder = new IORecorder();
+            var recorder = new IORecorder(new PlaybackSettings());
             PrivateMember.SetField(_manager, "_bgManager", background);
             PrivateMember.SetField(_manager, "_noteAudioManager", _objects.Add<NoteAudioManager>());
             PrivateMember.SetField(_manager, "_noteManager", notes);
@@ -567,6 +654,7 @@ namespace MajdataPlay.Tests.Game.GamePlay.Manager
             PrivateMember.SetProperty(_manager, nameof(GamePlayManager.AudioLength), 120f);
             PrivateMember.SetProperty(_manager, nameof(GamePlayManager.State), GamePlayStatus.Running);
             _playStartTicks = MajTimeline.UnscaledTime.Ticks;
+            PrivateMember.SetStaticField(typeof(MajTimeline), "_lastUpdateTime", MajTimeline.UnscaledTime);
             return recorder;
         }
 
@@ -597,14 +685,27 @@ namespace MajdataPlay.Tests.Game.GamePlay.Manager
 
         /// <summary>Finishes a recording and checks that it holds a single press of the first button.</summary>
         /// <param name="recorder">The recorder to finish.</param>
-        /// <param name="seconds">The expected time of the press in seconds.</param>
-        private static void AssertFirstButtonPress(IORecorder recorder, double seconds)
+        /// <param name="frameTime">The expected processing time in seconds.</param>
+        /// <param name="pressTime">The expected mapped time in seconds, or null for a held state without a click.</param>
+        private static void AssertFirstButtonPress(IORecorder recorder, float frameTime, float? pressTime)
         {
-            var records = recorder.Finish()!.Value.ToArray();
-            Assert.That(records.Length, Is.EqualTo(1));
-            Assert.That(records[0].InputId, Is.EqualTo(128));
-            Assert.That(records[0].IsOn, Is.True);
-            Assert.That(records[0].TimestampMs, Is.EqualTo(seconds * 1000).Within(1));
+            var play = recorder.Finish()!;
+            Assert.That(play.Records, Has.Length.EqualTo(1));
+            var input = play.Records[0];
+            Assert.That(input.InputId, Is.EqualTo(128));
+            Assert.That(input.FrameIndex, Is.EqualTo(play.Frames.Length - 1));
+            Assert.That(play.Frames[input.FrameIndex].Time, Is.EqualTo(frameTime).Within(0.000001f));
+            Assert.That(play.Frames[input.FrameIndex].Delta, Is.EqualTo(MajTimeline.DeltaTime));
+            if (pressTime.HasValue)
+            {
+                Assert.That(input.State, Is.EqualTo(1));
+                Assert.That(input.PressTime, Is.EqualTo(pressTime.Value).Within(0.000001f));
+            }
+            else
+            {
+                Assert.That(input.State, Is.EqualTo(2));
+                Assert.That(input.PressTime, Is.Null);
+            }
         }
 
         /// <summary>Records one frame in which only the first button is pressed.</summary>

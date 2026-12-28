@@ -1,3 +1,4 @@
+using Sdk = MajdataNet.Client.Models;
 using System;
 using System.Collections;
 using System.Threading.Tasks;
@@ -74,9 +75,9 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ResultScene
         /// <param name="detail">The judge detail.</param>
         /// <param name="diffs">The note judge differences in milliseconds.</param>
         /// <param name="song">The played song, or null for <see cref="_song"/>.</param>
-        /// <param name="records">The recorded input of the play, or null without a complete recording.</param>
+        /// <param name="playbackRecord">The recorded input of the play, or null without a complete recording.</param>
         private void InstallGame(GameMode mode, double dx, JudgeDetail detail, float[] diffs, ISongDetail? song = null,
-            ReadOnlyMemory<InputRecord>? records = null)
+            Sdk.PlaybackRecord? playbackRecord = null)
         {
             song ??= _song;
             var info = new GameInfo(mode, new[] { song }, new[] { ChartLevel.Master });
@@ -92,7 +93,7 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ResultScene
                 DXScore = 900,
                 TotalDXScore = 1000,
                 NoteJudgeDiffs = diffs,
-                InputRecords = records,
+                PlaybackRecord = playbackRecord,
             });
             Majdata<GameInfo>.Free();
             Majdata<GameInfo>.Instance = info;
@@ -307,26 +308,44 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ResultScene
         /// <summary>Checks that the screen submits the play's judgments, style and recorded input together.</summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]
-        public IEnumerator Start_UploadsScoreWithInputRecords()
+        public IEnumerator Start_UploadsScoreWithPlayback()
         {
             var handler = new ScoreUploadStubHandler();
             var song = CreateOnlineSong(handler);
             InstallGame(GameMode.Normal, 99, JudgeRecords.Detail(tap: JudgeRecords.Info((JudgeGrade.Perfect, 1))), Array.Empty<float>(),
-                song, new[] { new InputRecord(16, true, -100), new InputRecord(139, false, 200) });
+                song, new Sdk.PlaybackRecord
+                {
+                    Frames = new[]
+                    {
+                        new Sdk.PlaybackFrame { Time = -0.1f, Delta = 0.016f },
+                        new Sdk.PlaybackFrame { Time = 0.2f, Delta = 0.3f }
+                    },
+                    Records = new[]
+                    {
+                        new Sdk.PlaybackInput { InputId = 16, State = 1, FrameIndex = 0, PressTime = -0.109375f },
+                        new Sdk.PlaybackInput { InputId = 16, State = 0, FrameIndex = 1 }
+                    }
+                });
             var manager = CreateScreen();
 
             Activate(manager);
             yield return WaitUntil(() => !handler.Bodies.IsEmpty && PrivateMember.GetField<Task>(manager, "_scoreSaveTask").IsCompleted);
+            // The independent cover load must complete before teardown releases the test runtime.
+            yield return WaitUntil(() => manager.coverImg.sprite == GameRuntime.Instance.Sprite.EmptySongCover);
             CompleteAnimations(manager);
 
             Assert.That(handler.Bodies, Has.Count.EqualTo(1));
             var expected = JArray.Parse(@"[
-                { ""version"": 1, ""inputId"": 16, ""state"": 1, ""timestampMs"": -100 },
-                { ""version"": 1, ""inputId"": 139, ""state"": 0, ""timestampMs"": 200 }
+                { ""frame_index"": 0, ""input_id"": 16, ""state"": 1, ""press_time"": -0.109375 },
+                { ""frame_index"": 1, ""input_id"": 16, ""state"": 0 }
             ]");
             handler.Bodies.TryPeek(out var body);
             var submitted = JObject.Parse(body!);
-            Assert.That(JToken.DeepEquals(submitted["records"], expected), Is.True, body);
+            Assert.That(submitted.ContainsKey("records"), Is.False);
+            var playback = submitted["playback_record"]!;
+            Assert.That((int?)playback["version"], Is.EqualTo(1));
+            Assert.That((float?)playback["frames"]![0]!["time"], Is.EqualTo(-0.1f));
+            Assert.That(JToken.DeepEquals(playback["records"], expected), Is.True, body);
             Assert.That((int?)submitted["judge_style"], Is.Zero);
             Assert.That((int?)submitted["detail"]!["tap"]!["perfect"], Is.EqualTo(1));
         }

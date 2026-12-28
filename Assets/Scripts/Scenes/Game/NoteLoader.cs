@@ -278,7 +278,12 @@ namespace MajdataPlay.Scenes.Game
             Array.Clear(_isHasTouch, 0, _isHasTouch.Length);
             Array.Clear(_isHasTouchHold, 0, _isHasTouchHold.Length);
         }
-        internal async UniTask LoadNotesIntoPoolAsync(SimaiChart maiChart, CancellationToken token = default)
+        /// <summary>Loads the chart into note pools and captures any randomized placements for the play.</summary>
+        /// <param name="maiChart">The parsed chart after applying offsets.</param>
+        /// <param name="token">Cancels loading.</param>
+        /// <param name="recorder">The recorder of an eligible play, or null when no playback will be submitted.</param>
+        /// <returns>The asynchronous note loading operation.</returns>
+        internal async UniTask LoadNotesIntoPoolAsync(SimaiChart maiChart, CancellationToken token = default, IORecorder? recorder = null)
         {
             await UniTask.SwitchToMainThread(token);
 
@@ -311,7 +316,12 @@ namespace MajdataPlay.Scenes.Game
 
                 var lastNoteTime = maiChart.NoteTimings[^1].Timing;
                 var randomMappingTableLifeTime = new Range<double>(double.MinValue, double.MinValue, ContainsType.Closed);
-                var isSRandomEnabled = MajEnv.UserSettings.Game.Random == RandomModeOption.S_RANDOM;
+                var randomMode = MajEnv.UserSettings.Game.Random;
+                if (randomMode == RandomModeOption.RANDOM)
+                {
+                    recorder?.RecordRandomMap(0, _touchPanelMappingTable);
+                }
+                var isSRandomEnabled = randomMode == RandomModeOption.S_RANDOM;
                 for (var i = 0; i < maiChart.NoteTimings.Length; i++)
                 {
                     var timing = maiChart.NoteTimings[i];
@@ -324,6 +334,7 @@ namespace MajdataPlay.Scenes.Game
                         if (!randomMappingTableLifeTime.InRange(timing.Timing))
                         {
                             (_buttonRingMappingTable, _touchPanelMappingTable) = NoteCreateHelper.GenerateMappingTable();
+                            recorder?.RecordRandomMap(i, _touchPanelMappingTable);
                             randomMappingTableLifeTime = new Range<double>(timing.Timing, timing.Timing, ContainsType.RightOpen);
                         }
                     }

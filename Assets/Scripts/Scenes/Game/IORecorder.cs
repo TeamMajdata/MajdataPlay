@@ -8,187 +8,227 @@ using System.Collections.Generic;
 #nullable enable
 namespace MajdataPlay.Scenes.Game
 {
-    /// <summary>Records the state changes of the physical buttons and sensors during one play.</summary>
+    /// <summary>Captures the input and clocks that gameplay consumes during a single play.</summary>
     /// <remarks>
-    /// The events are ordered by timestamp, and the states of one input always alternate, starting with a press.
-    /// A play that cannot be recorded completely yields no recording instead of a truncated one.
+    /// A frame is a judgment update, including updates without input. Each zone's clicks retain their consumption
+    /// order and optional physical music times. The last state on each zone is the held state for the whole frame.
+    /// A play that cannot be recorded completely yields no recording.
     /// </remarks>
     internal sealed class IORecorder
     {
-        /// <summary>The version of the event format produced by this recorder.</summary>
-        /// <remarks>
-        /// Version 1 has the following meaning.
-        /// <para>
-        /// Input numbers are physical zones: the <see cref="SensorArea"/> value of a sensor, with both center halves
-        /// merged, and 128 plus the <see cref="ButtonZone"/> value of a button. Chart mirroring and rotation and using
-        /// the button ring for touch notes are not undone.
-        /// </para>
-        /// <para>
-        /// Timestamps are whole milliseconds of the gameplay clock, which is zero at the start of the music, negative in
-        /// the lead-in, and advances in real time. The player's audio and judge offsets and the playback speed are not
-        /// removed, because they shift and scale the notes instead of the clock.
-        /// </para>
-        /// <para>
-        /// A press has the time at which it physically happened when that is known, even if
-        /// <see cref="DebugOptions.InputTimestampJudge"/> is off and the notes were judged at the frame time. Any other
-        /// change has the time of the frame that observed it.
-        /// </para>
-        /// <para>
-        /// A second contact on a held input is a release and a press with the same timestamp. An input that is still
-        /// held when the recording ends has no closing release.
-        /// </para>
-        /// </remarks>
-        internal const byte FormatVersion = 1;
+        /// <summary>The first button ID. The 33 physical sensor IDs start at zero, with one merged center.</summary>
+        private const byte FirstButtonId = 128;
 
-        /// <summary>The input number of the first button.</summary>
-        private const int FirstButtonId = 128;
+        /// <summary>A release, including the end of a short click during a single update.</summary>
+        private const byte Released = 0;
 
-        /// <summary>The number of distinct input numbers.</summary>
-        private const int InputIdCount = 256;
+        /// <summary>A click in the zone's queue, whether or not another contact is already held.</summary>
+        private const byte Clicked = 1;
 
-        /// <summary>The initial event capacity, which covers most plays without growing the list.</summary>
-        private const int InitialCapacity = 8192;
+        /// <summary>A held state without a click, for example a contact held before the first frame.</summary>
+        private const byte Held = 2;
 
-        /// <summary>The number of timestamp units per second.</summary>
-        private const double MillisecondsPerSecond = 1000;
+        /// <summary>The effective settings captured after loading the chart and applying automatic offsets.</summary>
+        private readonly PlaybackSettings _settings;
 
-        /// <summary>The recorded events ordered by timestamp, or null when the recording is finished or abandoned.</summary>
-        private List<InputRecord>? _records = new(InitialCapacity);
+        /// <summary>The last published held state for each gameplay zone.</summary>
+        private readonly bool[] _isOn = new bool[FirstButtonId + InputClickFrame.ButtonCount];
 
-        /// <summary>The finished recording, or null while recording and after abandoning it.</summary>
-        private ReadOnlyMemory<InputRecord>? _result;
+        /// <summary>The music clock and elapsed update time of each frame, until capture stops.</summary>
+        private List<PlaybackFrame>? _frames = new(16384);
 
-        /// <summary>The last recorded state of each input, indexed by input number.</summary>
-        private readonly bool[] _isOn = new bool[InputIdCount];
+        /// <summary>The state changes and ordered clicks, until capture stops.</summary>
+        private List<PlaybackInput>? _records = new(8192);
 
-        /// <summary>The timestamp of the last event of each input, indexed by input number.</summary>
-        private readonly int[] _lastTimestamps = new int[InputIdCount];
+        /// <summary>The actual random mapping changes, allocated only for randomized charts.</summary>
+        private List<PlaybackRandomMap>? _randomMaps;
 
-        /// <summary>Creates a recorder that considers every input released.</summary>
-        internal IORecorder()
+        /// <summary>The completed recording shared by all score reads and submission attempts.</summary>
+        private PlaybackRecord? _result;
+
+        /// <summary>Begins capturing a play with all zones released.</summary>
+        /// <param name="settings">The newly captured settings owned by this recorder.</param>
+        internal IORecorder(PlaybackSettings settings)
         {
-            Array.Fill(_lastTimestamps, int.MinValue);
+            _settings = settings;
+            var validChart = IsTime(settings.AudioOffsetSec) && IsTime(settings.DisplayOffsetSec);
+            var validInput = IsTime(settings.JudgeOffsetSec) && IsTime(settings.TouchPanelOffsetSec);
+            if (!validChart || !validInput)
+            {
+                Abandon("a timing offset is outside the supported range");
+            }
         }
 
-        /// <summary>Creates the recorder of a play, unless the play is not eligible for a recording.</summary>
+        /// <summary>Checks the effective game modifiers, including any overrides made when the song was loaded.</summary>
         /// <param name="song">The song being played.</param>
-        /// <param name="isPracticeMode">Whether only a part of the chart is being practiced.</param>
-        /// <param name="mods">The mods selected by the player.</param>
-        /// <returns>The recorder for an online song played outside practice without score-blocking mods, or null.</returns>
-        internal static IORecorder? CreateFor(ISongDetail song, bool isPracticeMode, ModOptions mods)
+        /// <param name="isPracticeMode">Whether the player can practice a section of the chart.</param>
+        /// <param name="mods">The modifiers applied to the play.</param>
+        /// <returns>True for a regular online play without score-blocking modifiers.</returns>
+        internal static bool CanRecord(ISongDetail song, bool isPracticeMode, in GameModInfo mods)
         {
             var isRegularOnlinePlay = song is OnlineSongDetail && !isPracticeMode;
-            var canRecord = isRegularOnlinePlay && !mods.IsAnyModActive();
-            return canRecord ? new IORecorder() : null;
+            var changesChart = mods.PlaybackSpeed != 1f || mods.AllBreak || mods.AllEx || mods.AllTouch;
+            var manualPlay = mods.AutoPlay == AutoplayModeOption.Disable && mods.JudgeStyle == JudgeStyleOption.DEFAULT;
+            return isRegularOnlinePlay && !changesChart && manualPlay;
         }
 
-        /// <summary>Records the state changes of one input frame, or does nothing once the recording has ended.</summary>
-        /// <param name="buttons">The button states of this frame, indexed by <see cref="ButtonZone"/>.</param>
-        /// <param name="sensors">The sensor states of this frame, indexed by <see cref="SensorArea"/>.</param>
-        /// <param name="clicks">The presses received in this frame.</param>
-        /// <param name="timeProvider">The gameplay clock of this frame.</param>
+        /// <summary>Copies a random placement table when the loader starts using it.</summary>
+        /// <param name="pointIndex">The first zero-based note timing index using this mapping.</param>
+        /// <param name="mapping">The loader's sensor mapping after rotation. Its A area also maps buttons.</param>
+        internal void RecordRandomMap(int pointIndex, IReadOnlyDictionary<SensorArea, SensorArea> mapping)
+        {
+            if (_frames is null)
+            {
+                return;
+            }
+            _randomMaps ??= new List<PlaybackRandomMap>();
+            if (_randomMaps.Count >= PlaybackRecord.MaxRandomMaps)
+            {
+                Abandon("the chart has too many random placements");
+                return;
+            }
+            var areas = new int[InputClickFrame.SensorCount];
+            for (var i = 0; i < areas.Length; i++)
+            {
+                areas[i] = (int)mapping[(SensorArea)i];
+            }
+            _randomMaps.Add(new PlaybackRandomMap { PointIndex = pointIndex, Areas = areas });
+        }
+
+        /// <summary>Records one judgment update or does nothing once capture has stopped.</summary>
+        /// <param name="buttons">The physical button states. Function keys are ignored.</param>
+        /// <param name="sensors">The physical sensor states, before applying the button ring option.</param>
+        /// <param name="clicks">The published presses available to the notes.</param>
+        /// <param name="timeProvider">The current music clock and input timestamp mapping.</param>
+        /// <param name="deltaTime">The timeline delta in seconds used by the hold logic.</param>
         internal void Record(ReadOnlySpan<SwitchStatus> buttons, ReadOnlySpan<SwitchStatus> sensors,
-            InputClickFrame.View clicks, INoteTimeProvider timeProvider)
+            InputClickFrame.View clicks, INoteTimeProvider timeProvider, float deltaTime)
         {
-            for (var i = 0; i < buttons.Length && _records is not null; i++)
+            if (_frames is not { } frames)
             {
-                // The function keys have no click records.
-                var buttonClicks = i < InputClickFrame.ButtonCount ? clicks.GetButtonClicks(i) : Array.Empty<long>();
-                RecordInput((byte)(FirstButtonId + i), buttons[i], buttonClicks, timeProvider);
+                return;
             }
-            for (var i = 0; i < sensors.Length && _records is not null; i++)
+            if (frames.Count >= PlaybackRecord.MaxFrames)
             {
-                RecordInput((byte)i, sensors[i], clicks.GetSensorClicks(i), timeProvider);
+                Abandon("the play has too many frames");
+                return;
+            }
+            var time = timeProvider.ThisFrameSec;
+            var validTime = IsTime(time) && (frames.Count == 0 || time >= frames[^1].Time);
+            var validDelta = IsTime(deltaTime) && deltaTime >= 0;
+            if (!validTime || !validDelta)
+            {
+                Abandon("the frame clock is invalid or moved backwards");
+                return;
+            }
+            if (buttons.Length < InputClickFrame.ButtonCount || sensors.Length != InputClickFrame.SensorCount)
+            {
+                Abandon("the input frame is incomplete");
+                return;
+            }
+
+            var index = frames.Count;
+            frames.Add(new PlaybackFrame { Time = time, Delta = deltaTime });
+            for (var i = 0; i < InputClickFrame.ButtonCount && _records is not null; i++)
+            {
+                RecordInput(index, (byte)(FirstButtonId + i), buttons[i], clicks.GetButtonClicks(i), timeProvider);
+            }
+            for (var i = 0; i < InputClickFrame.SensorCount && _records is not null; i++)
+            {
+                RecordInput(index, (byte)i, sensors[i], clicks.GetSensorClicks(i), timeProvider);
             }
         }
 
-        /// <summary>Ends the recording. Later input is ignored and later calls return the same events.</summary>
-        /// <returns>The events, which stay valid after this recorder is gone, or null if the recording is incomplete.</returns>
-        internal ReadOnlyMemory<InputRecord>? Finish()
+        /// <summary>Ends capture and keeps one immutable-by-convention snapshot for repeated submissions.</summary>
+        /// <returns>The complete play, including a play with no clicks, or null without a usable frame sequence.</returns>
+        internal PlaybackRecord? Finish()
         {
-            if (_records is not null)
+            if (_frames is { Count: > 0 } frames && _records is { } records)
             {
-                _result = new ReadOnlyMemory<InputRecord>(_records.ToArray());
-                _records = null;
+                _settings.RandomMaps = _randomMaps?.ToArray();
+                _result = new PlaybackRecord
+                {
+                    Version = PlaybackRecord.CurrentVersion,
+                    Settings = _settings,
+                    Frames = frames.ToArray(),
+                    Records = records.ToArray()
+                };
             }
+            _frames = null;
+            _records = null;
+            _randomMaps = null;
             return _result;
         }
 
-        /// <summary>Records the presses of one input and the state it has at the end of the frame.</summary>
-        /// <param name="inputId">The input number.</param>
-        /// <param name="status">The state of the input in this frame.</param>
-        /// <param name="clicks">The input-clock timestamps of the presses, with zero for an undated press.</param>
-        /// <param name="timeProvider">The gameplay clock of this frame.</param>
-        private void RecordInput(byte inputId, SwitchStatus status, IReadOnlyList<long> clicks, INoteTimeProvider timeProvider)
+        /// <summary>Writes every click in queue order, then reconciles the zone's final held state.</summary>
+        /// <param name="index">The processing frame index.</param>
+        /// <param name="inputId">The physical zone.</param>
+        /// <param name="status">The published held state.</param>
+        /// <param name="clicks">The zone's input-clock timestamps. Zero means no timestamp.</param>
+        /// <param name="timeProvider">The mapper used by the game's note manager.</param>
+        private void RecordInput(int index, byte inputId, SwitchStatus status, IReadOnlyList<long> clicks,
+            INoteTimeProvider timeProvider)
         {
             for (var i = 0; i < clicks.Count; i++)
             {
-                if (!timeProvider.TryGetMusicTimeAt(clicks[i], out var clickSeconds))
+                // Keep the physical time even when timestamp judgment is off. The play's setting decides whether
+                // to use it. An unmapped click must take the frame fallback, which has no mapped-time window check.
+                float? pressTime = null;
+                var ticks = clicks[i];
+                if (ticks != 0 && timeProvider.TryGetMusicTimeAt(ticks, out var seconds))
                 {
-                    clickSeconds = timeProvider.ThisFrameSec;
+                    if (!IsTime(seconds))
+                    {
+                        Abandon("a mapped click falls outside the supported range");
+                        return;
+                    }
+                    pressTime = seconds;
                 }
-                if (_isOn[inputId] && !TryAdd(inputId, false, clickSeconds))
-                {
-                    return;
-                }
-                if (!TryAdd(inputId, true, clickSeconds))
+                if (!TryAdd(index, inputId, Clicked, pressTime))
                 {
                     return;
                 }
             }
-
-            // A touchscreen can deliver a press that is already released, so the clicks alone do not tell the final state.
             var isOn = status == SwitchStatus.On;
             if (_isOn[inputId] != isOn)
             {
-                TryAdd(inputId, isOn, timeProvider.ThisFrameSec);
+                TryAdd(index, inputId, isOn ? Held : Released, null);
             }
         }
 
-        /// <summary>Inserts a state change at its place in time, or abandons the recording if it cannot be represented.</summary>
-        /// <param name="inputId">The input number.</param>
-        /// <param name="isOn">The new state of the input.</param>
-        /// <param name="seconds">The gameplay clock time of the change in seconds.</param>
-        /// <returns>Whether the change was recorded.</returns>
-        private bool TryAdd(byte inputId, bool isOn, float seconds)
+        /// <summary>Adds a state change, abandoning the recording if it no longer fits.</summary>
+        /// <param name="index">The processing frame index.</param>
+        /// <param name="inputId">The physical zone.</param>
+        /// <param name="state">The click, hold or release code.</param>
+        /// <param name="pressTime">The mapped music time in seconds, or null when no timestamp applies.</param>
+        /// <returns>True when the event was recorded.</returns>
+        private bool TryAdd(int index, byte inputId, byte state, float? pressTime)
         {
-            if (_records is not { } records)
+            if (_records!.Count >= PlaybackRecord.MaxRecords)
             {
+                Abandon("the play has too many input events");
                 return false;
             }
-
-            var milliseconds = Math.Round(seconds * MillisecondsPerSecond);
-            // The comparison is also false for a time that is not a number.
-            var isRepresentable = milliseconds >= int.MinValue && milliseconds <= int.MaxValue;
-            if (!isRepresentable)
-            {
-                Abandon($"an input at {seconds} s is outside the timestamp range");
-                return false;
-            }
-            if (records.Count >= GameIORecord.MaxRecordsPerPlay)
-            {
-                Abandon($"it exceeds {GameIORecord.MaxRecordsPerPlay} events");
-                return false;
-            }
-
-            var timestamp = Math.Max((int)milliseconds, _lastTimestamps[inputId]);
-            // Only a press dated before this frame can precede recorded events, so the position is close to the end.
-            var index = records.Count;
-            while (index > 0 && records[index - 1].TimestampMs > timestamp)
-            {
-                index--;
-            }
-            records.Insert(index, new InputRecord(inputId, isOn, timestamp));
-            _isOn[inputId] = isOn;
-            _lastTimestamps[inputId] = timestamp;
+            _records.Add(new PlaybackInput { FrameIndex = index, InputId = inputId, State = state, PressTime = pressTime });
+            _isOn[inputId] = state != Released;
             return true;
         }
 
-        /// <summary>Stops recording and releases the events of an incomplete recording.</summary>
+        /// <summary>Checks that a time can be sent as a finite single-precision second value.</summary>
+        /// <param name="seconds">A clock or offset in seconds.</param>
+        /// <returns>True for a finite time within the protocol limit.</returns>
+        private static bool IsTime(float seconds)
+        {
+            return seconds >= -PlaybackRecord.MaxSeconds && seconds <= PlaybackRecord.MaxSeconds;
+        }
+
+        /// <summary>Stops capture, releasing incomplete data without affecting the score.</summary>
         /// <param name="reason">Why the recording is incomplete.</param>
         private void Abandon(string reason)
         {
+            _frames = null;
             _records = null;
+            _randomMaps = null;
             MajDebug.LogWarning(nameof(IORecorder), $"The input recording of this play was discarded: {reason}");
         }
     }

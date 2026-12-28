@@ -1,3 +1,4 @@
+using PlaybackRecord = MajdataNet.Client.Models.PlaybackRecord;
 using Cysharp.Threading.Tasks;
 using MajdataPlay.IO;
 using MajdataPlay.Net;
@@ -28,8 +29,8 @@ namespace MajdataPlay.Scenes.Result.Components
         /// <summary>The difficulty played, retained for older score routes.</summary>
         private ChartLevel _level;
 
-        /// <summary>The play's IO events, kept so that a manual retry sends them again, or null without a complete recording.</summary>
-        private ReadOnlyMemory<InputRecord>? _inputRecords;
+        /// <summary>The play's complete recording, kept for manual retries, or null if unavailable.</summary>
+        private PlaybackRecord? _playbackRecord;
 
         private bool _isLocalOrGuest = false;
         private bool _isInited = false;
@@ -42,8 +43,8 @@ namespace MajdataPlay.Scenes.Result.Components
         /// <param name="song">The chart that was played.</param>
         /// <param name="score">The online submission, or null for a local chart.</param>
         /// <param name="level">The played difficulty, independent of later UI selection.</param>
-        /// <param name="inputRecords">The play's IO events sent with the score, or null when there is no complete recording.</param>
-        public void Init(ISongDetail song, MaiScore? score, ChartLevel level, ReadOnlyMemory<InputRecord>? inputRecords)
+        /// <param name="playbackRecord">The recording sent with the score, or null when unavailable.</param>
+        public void Init(ISongDetail song, MaiScore? score, ChartLevel level, PlaybackRecord? playbackRecord)
         {
             if (song is not OnlineSongDetail onlineDetail)
             {
@@ -60,7 +61,7 @@ namespace MajdataPlay.Scenes.Result.Components
             _isInited = true;
             _score = score;
             _level = level;
-            _inputRecords = inputRecords;
+            _playbackRecord = playbackRecord;
             _onlineDetail = onlineDetail;
         }
 
@@ -118,7 +119,7 @@ namespace MajdataPlay.Scenes.Result.Components
                     MajdataNet.Client.ApiResult rsp;
                     try
                     {
-                        rsp = await _onlineDetail.Activity.SubmitScoreAsync(_score, _level, _inputRecords, token);
+                        rsp = await _onlineDetail.Activity.SubmitScoreAsync(_score, _level, _playbackRecord, token);
                     }
                     catch (Exception e) when (e is ArgumentException or FormatException)
                     {

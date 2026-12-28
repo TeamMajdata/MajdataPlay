@@ -1,3 +1,4 @@
+using Sdk = MajdataNet.Client.Models;
 using UserProfile = MajdataNet.Client.Models.UserProfile;
 using System;
 using System.Collections;
@@ -657,13 +658,13 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.MiscScenes
             var sender = CreateSender();
             var song = OnlineSong(directory, NetAuthMethodOption.Plain);
             var score = new MaiScore();
-            ReadOnlyMemory<InputRecord>? records = new[] { new InputRecord(16, true, 100) };
-            sender.Init(song, score, ChartLevel.Expert, records);
+            var playback = new Sdk.PlaybackRecord { Frames = new[] { new Sdk.PlaybackFrame { Time = 0.1f } } };
+            sender.Init(song, score, ChartLevel.Expert, playback);
             Assert.That(PrivateMember.GetField<bool>(sender, "_isInited"), Is.True);
             Assert.That(PrivateMember.GetField<bool>(sender, "_isLocalOrGuest"), Is.False);
             Assert.That(PrivateMember.GetField<OnlineSongDetail>(sender, "_onlineDetail"), Is.SameAs(song));
             Assert.That(PrivateMember.GetField<MaiScore>(sender, "_score"), Is.SameAs(score));
-            Assert.That(PrivateMember.GetField<ReadOnlyMemory<InputRecord>?>(sender, "_inputRecords"), Is.EqualTo(records));
+            Assert.That(PrivateMember.GetField<Sdk.PlaybackRecord?>(sender, "_playbackRecord"), Is.SameAs(playback));
 
             PrivateMember.SetField(sender, "_isScorePosted", true);
             var post = sender.SendScoreAsync();

@@ -1,3 +1,4 @@
+using Sdk = MajdataNet.Client.Models;
 using UserProfile = MajdataNet.Client.Models.UserProfile;
 using System;
 using System.Collections;
@@ -53,14 +54,26 @@ namespace MajdataPlay.Tests.Game.Scenes.ResultScene
         /// <summary>Checks that a retry repeats the score with its IO events and that an accepted score is not sent again.</summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]
-        public IEnumerator SendScoreAsync_RetryRepeatsInputRecords()
+        public IEnumerator SendScoreAsync_RetryRepeatsPlayback()
         {
             return UniTask.ToCoroutine(async () =>
             {
                 using var song = CreateSong();
                 var sender = CreateSender();
-                var records = new[] { new InputRecord(16, true, -100), new InputRecord(16, false, 200) };
-                sender.Init(song, new MaiScore { LevelHash = new string('a', 64) }, ChartLevel.Master, records);
+                var playback = new Sdk.PlaybackRecord
+                {
+                    Frames = new[]
+                    {
+                        new Sdk.PlaybackFrame { Time = -0.1f, Delta = 0.016f },
+                        new Sdk.PlaybackFrame { Time = 0.2f, Delta = 0.3f }
+                    },
+                    Records = new[]
+                    {
+                        new Sdk.PlaybackInput { InputId = 16, State = 1, FrameIndex = 0, PressTime = -0.1125f },
+                        new Sdk.PlaybackInput { InputId = 16, State = 0, FrameIndex = 1 }
+                    }
+                };
+                sender.Init(song, new MaiScore { LevelHash = new string('a', 64) }, ChartLevel.Master, playback);
 
                 _http.RespondWith(HttpStatusCode.ServiceUnavailable);
                 await sender.SendScoreAsync();
@@ -73,10 +86,10 @@ namespace MajdataPlay.Tests.Game.Scenes.ResultScene
                 var requests = _http.Requests;
                 Assert.That(requests, Has.Length.EqualTo(2));
                 Assert.That(requests[1].Body, Is.EqualTo(requests[0].Body));
-                var sent = (JArray)JObject.Parse(requests[1].Body)["records"]!;
-                Assert.That(sent, Has.Count.EqualTo(2));
-                Assert.That((int?)sent[0]["timestampMs"], Is.EqualTo(-100));
-                Assert.That((int?)sent[1]["timestampMs"], Is.EqualTo(200));
+                var sent = JObject.Parse(requests[1].Body)["playback_record"]!;
+                Assert.That((float?)sent["frames"]![1]!["time"], Is.EqualTo(0.2f));
+                Assert.That((float?)sent["records"]![0]!["press_time"], Is.EqualTo(-0.1125f));
+                Assert.That((int?)sent["records"]![1]!["frame_index"], Is.EqualTo(1));
             });
         }
 

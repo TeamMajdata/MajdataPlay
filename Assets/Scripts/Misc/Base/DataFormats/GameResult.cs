@@ -1,4 +1,5 @@
-﻿using MajdataPlay.Collections;
+﻿using PlaybackRecord = MajdataNet.Client.Models.PlaybackRecord;
+using MajdataPlay.Collections;
 using MajdataPlay.Scenes.Game;
 using MajdataPlay.Settings;
 using System;
@@ -23,7 +24,7 @@ namespace MajdataPlay
         public ComboState ComboState { get; init; }
         public ReadOnlyMemory<float> NoteJudgeDiffs { get; init; }
 
-        /// <summary>Gets the input events of the play ordered by time, or null without a complete recording.</summary>
-        public ReadOnlyMemory<InputRecord>? InputRecords { get; init; }
+        /// <summary>Gets this play's complete clocks, inputs and settings, or null when the recording is unavailable.</summary>
+        public PlaybackRecord? PlaybackRecord { get; init; }
     }
 }

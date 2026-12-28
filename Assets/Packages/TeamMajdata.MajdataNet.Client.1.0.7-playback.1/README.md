@@ -123,7 +123,29 @@ if (submission.TryGetValue(out var ids))
 }
 ```
 
-Both submission request types accept optional `Records` in play order. A `GameIORecord` contains a 7-bit `Version`, an 8-bit `InputId`, a one-bit `State` and a signed 32-bit `TimestampMs` in milliseconds relative to the play. Set `Records` to `null` to omit the field or to an empty array to send an empty recording. Each play accepts at most 174,762 events. The SDK rejects an oversized array or an event with invalid version or state before sending the request. Convert a `TimeSpan` with `checked((int)time.TotalMilliseconds)` because timestamps are limited to the signed 32-bit range.
+Both score requests accept an optional `PlaybackRecord` serialized as `playback_record`. Leave it null to submit a score without a recording. The recording uses `version: 1` once for the entire play. All times and offsets are single-precision seconds with an absolute limit of 86,400. A complete score request can occupy up to 32 MiB.
+
+- `settings` contains the effective audio offset excluding the chart's own first offset, the display offset, the judgment offset already including the display correction, and the touch panel offset. It also records timestamp judging, judgment mode, mirror, rotation, slide skipping, slide grade subdivision and button ring mapping. Randomized plays include `random_maps` with up to 16,384 placement changes starting at timing point zero. Each map permutes the 33 sensor IDs within their own rings. The optional `continuous_slide_path` flag is sent only when enabled.
+- `frames` contains 1 to 262,144 updates, including idle frames. Each has a nondecreasing music clock `time` and an independent nonnegative hold clock `delta`. Negative lead-in times and repeated music times are valid.
+- `records` contains up to 131,072 inputs, ordered by zero-based `frame_index`. A play with no inputs uses an empty array. Physical `input_id` values are 0–32 for sensors and 128–135 for buttons. A `state` of 0 releases the input, 1 clicks it and 2 marks it held without a click. A mapped click can have a `press_time` even when timestamp judging is disabled. Keep the original order within a frame, including repeated clicks and releases.
+
+```csharp
+score.PlaybackRecord = new PlaybackRecord
+{
+    Settings = new PlaybackSettings { AudioOffsetSec = 0.017828422f },
+    Frames = new[]
+    {
+        new PlaybackFrame { Time = -0.01f, Delta = 0.016f },
+        new PlaybackFrame { Time = 0.009f, Delta = 0.017f }
+    },
+    Records = new[]
+    {
+        new PlaybackInput { FrameIndex = 0, InputId = 5, State = 1, PressTime = -0.012f },
+        new PlaybackInput { FrameIndex = 1, InputId = 5, State = 0 }
+    }
+};
+await client.Scores.SubmitAsync(levelHash, score, cancellationToken);
+```
 
 `Scores.SubmitWithResultAsync` returns a `ScoreSubmissionResult` with the stable best-score `Id` and the individual `PlayRecordId`. The JSON field `play_record_id` maps to `PlayRecordId` on `ScoreSubmissionResult`, `ScoreModification` and `PlayRecord`. The existing `SubmitAsync` keeps its no-value signature and discards those identifiers. The compatibility `SubmitLegacyAsync` still returns an empty response.
 
@@ -131,7 +153,7 @@ Both submission request types accept optional `Records` in play order. A `GameIO
 
 **Migrating from 1.0.3** — Replace `RecentPlay.PlayRecordId` with `RecentPlay.Id` and use `ScoreDetails.Id` for an individual play. To distinguish a best score from a play, check whether `ScoreDetails.Modifications` is non-null. `ScoreSubmissionResult.PlayRecordId` and `ScoreModification.PlayRecordId` continue to identify the individual play.
 
-`Scores.GetRecordAsync` takes an individual score ID and returns a `PlayRecord` with the matching `PlayRecordId` and ordered `Records`. Pass a recent play's `Id`, a submission's `PlayRecordId` or the `PlayRecordId` of a chosen best-score modification. A best-score ID or a play without a recording returns HTTP 404. The SDK makes one read and never selects another play.
+`Scores.GetRecordAsync` takes an individual score ID and returns a `PlayRecord` with the matching `PlayRecordId` and a validated `PlaybackRecord`. Pass a recent play's `Id`, a submission's `PlayRecordId` or the `PlayRecordId` of a chosen best-score modification. A best-score ID or a play without a recording returns HTTP 404. The SDK makes one read and never selects another play.
 
 Check `RecentPlay.HasRecord` or `ScoreModification.HasRecord` before offering a replay. Both default to false when an older server omits the flag. `ScoreDetails.HasRecord` is nullable. It is true or false for a current individual play and null for a best score or an older response without the flag. Availability is checked at query time, so handle a later 404 even when the flag was true.
 
@@ -146,7 +168,8 @@ if (result.TryGetValue(out var best) && best.Modifications is { } changes)
             var replay = await client.Scores.GetRecordAsync(change.PlayRecordId, cancellationToken);
             if (replay.TryGetValue(out var play))
             {
-                Console.WriteLine(play.Records.Length);
+                var recording = play.PlaybackRecord;
+                Console.WriteLine($"{recording.Frames.Length} frames, {recording.Records.Length} inputs");
             }
             break;
         }
@@ -154,7 +177,7 @@ if (result.TryGetValue(out var best) && best.Modifications is { } changes)
 }
 ```
 
-`PlayRecord.RecordSize` describes the stored bytes per event. Current events (6) have a signed 32-bit `TimestampMs`. Legacy events (11) preserve the signed 64-bit `TimestampTicks` and full-byte version and state. The other timestamp is null. The SDK checks `X-Record-Size` when present and infers the format from the events if the header is missing. Six-byte recordings made before the switch to milliseconds have no unit marker. The service returns their original numbers as `timestampMs`.
+The response contains `play_record_id` and the same `playback_record` object used for submission. The SDK rejects unsupported versions, unknown fields within the recording, invalid clocks, out-of-order frame references and malformed placement maps. An invalid response yields `ApiErrorKind.InvalidResponse`. A malformed recording supplied for submission throws `ArgumentException` before the request is sent.
 
 `Statistics.GetRatingAsync` reads the detailed score objects in `Best`, including `ChartLevel`, `Acc` and `ChartInfo`. `Charts.GetRadarAsync` preserves the feature order and nullable feature values. Period rankings use an inclusive time range. The period and multi-chart summary POST requests are read-only.
 
