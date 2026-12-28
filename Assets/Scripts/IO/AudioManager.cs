@@ -1,3 +1,9 @@
+#if UNITY_EDITOR_WIN || (!UNITY_EDITOR && UNITY_STANDALONE_WIN)
+#define BASS_AAC_WINDOWS
+#endif
+#if BASS_AAC_WINDOWS || (!UNITY_EDITOR && UNITY_ANDROID)
+#define BASS_AAC_PLUGIN
+#endif
 using System.Collections.Generic;
 using ManagedBass;
 using ManagedBass.Mix;
@@ -56,7 +62,7 @@ namespace MajdataPlay.IO
         /// <summary>Owns the Opus registration made by this manager, if any.</summary>
         private int _opusPlugin;
 #endif
-#if UNITY_ANDROID && !UNITY_EDITOR
+#if BASS_AAC_PLUGIN
         /// <summary>Owns the AAC registration made by this manager, if any.</summary>
         private int _aacPlugin;
 #endif
@@ -284,6 +290,9 @@ namespace MajdataPlay.IO
                 }
                 if (isBassBackend)
                 {
+#if BASS_AAC_WINDOWS
+                    _aacPlugin = RegisterDecoderPlugin(GetWindowsAacPluginPath());
+#endif
                     ConfigureBassOutputGain(backend);
                     var info = Bass.Info;
                     MajDebug.LogInfo("Audio", $"[Bass]Min playback buffer length: {info.MinBufferLength}");
@@ -429,7 +438,24 @@ namespace MajdataPlay.IO
             }
         }
 
-#if UNITY_ANDROID || UNITY_IOS || UNITY_EDITOR
+#if BASS_AAC_WINDOWS
+        /// <summary>Gets the full path of the bundled BASS_AAC library, because BASS does not search Unity's plugin folders.</summary>
+        /// <returns>The library path in the project for the editor, or in the data folder for a player.</returns>
+        internal static string GetWindowsAacPluginPath()
+        {
+#if UNITY_EDITOR
+            const string directory = "Plugins/Un4seen.Bass/Windows/x64";
+#elif UNITY_64
+            const string directory = "Plugins/x86_64";
+#else
+            const string directory = "Plugins/x86";
+#endif
+            // The Windows loader expects backslashes, which GetFullPath produces.
+            return System.IO.Path.GetFullPath(System.IO.Path.Combine(Application.dataPath, directory, "bass_aac.dll"));
+        }
+#endif
+
+#if UNITY_ANDROID || UNITY_IOS || UNITY_STANDALONE_WIN || UNITY_EDITOR
         /// <summary>Registers a decoder before opening memory and HTTP streams so it precedes system codecs.</summary>
         /// <param name="library">Bundled BASS decoder library name or path.</param>
         /// <returns>The owned registration handle, or zero if already registered or unavailable.</returns>
@@ -492,7 +518,7 @@ namespace MajdataPlay.IO
                     }
                     Bass.Stop();
                     Bass.Free();
-#if UNITY_ANDROID && !UNITY_EDITOR
+#if BASS_AAC_PLUGIN
                     if (_aacPlugin != 0)
                     {
                         Bass.PluginFree(_aacPlugin);
