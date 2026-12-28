@@ -570,7 +570,7 @@ namespace MajdataPlay.Collections
             return result.ToArray();
         }
 
-        /// <summary>Filters titles, artists, designers, levels and descriptions without changing the input array.</summary>
+        /// <summary>Filters titles, artists, designers, coauthors, levels and descriptions without changing the input array.</summary>
         /// <param name="origin">The unfiltered songs.</param>
         /// <param name="keyword">The case-insensitive search keyword, or an empty string to disable filtering.</param>
         /// <returns>The matching songs in their original order.</returns>
@@ -588,10 +588,12 @@ namespace MajdataPlay.Collections
                 var isTitleMatch = song.Title.ToLower().Contains(keyword);
                 var isArtistMatch = song.Artist.ToLower().Contains(keyword);
                 var isDesMatch = song.Designers.Any(p => p is not null && p.ToLower().Contains(keyword));
+                var isCoauthorMatch = song.CoauthorNames.Any(p => p is not null && p.ToLower().Contains(keyword));
                 var isLevelMatch = song.Levels.Any(p => p is not null && p.ToLower() == keyword);
                 var isDescriptionMatch = song.Description.ToLower().Contains(keyword);
                 var isTagMatch = song.Tags.Any(p => p is not null && p.ToLower().Contains(keyword));
-                if (isTitleMatch || isArtistMatch || isDesMatch || isLevelMatch || isDescriptionMatch || isTagMatch)
+                var isPeopleMatch = isArtistMatch || isDesMatch || isCoauthorMatch;
+                if (isTitleMatch || isPeopleMatch || isLevelMatch || isDescriptionMatch || isTagMatch)
                 {
                     result[i++] = song;
                 }

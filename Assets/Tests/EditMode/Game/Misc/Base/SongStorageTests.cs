@@ -1254,6 +1254,71 @@ namespace MajdataPlay.Tests.Game.Misc.Base
             });
         }
 
+        /// <summary>
+        /// Checks that the coauthors, which only the info API reports, make a chart searchable after a full read, stay
+        /// searchable after restarting from the cache, and follow a credit removed through the changes.
+        /// </summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator GetOnlineCollection_SearchesCoauthors()
+        {
+            return UniTask.ToCoroutine(async () =>
+            {
+                var ids = new[] { Guid.NewGuid().ToString(), Guid.NewGuid().ToString() };
+                var coauthors = "[{\"username\":\"xmmcg7\",\"nickname\":\"Blue\"},{\"username\":\"Slask\",\"nickname\":\"\"}]";
+                var changesJson = "{\"to\":\"2026-11-02T00:00:00Z\",\"isComplete\":false,\"changes\":[]}";
+                using var http = new StubHttpScope();
+                var endpoint = new ApiEndpoint { Name = "Server", Url = new Uri("https://api.invalid/api/") };
+                static string[] RequestedIds(System.Net.Http.HttpRequestMessage request)
+                {
+                    var body = request.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+                    return Newtonsoft.Json.Linq.JArray.Parse(body).Select(id => id.ToString()).ToArray();
+                }
+                http.Responder = request => StubHttpScope.Respond(System.Net.HttpStatusCode.OK, request.RequestUri!.AbsolutePath switch
+                {
+                    var path when path.EndsWith("maichart/changes") => changesJson,
+                    var path when path.EndsWith("maichart/list") => ChartListJson(ids),
+                    var path when path.EndsWith("maichart/info") => ChartInfoJson(RequestedIds(request))
+                        .Replace($"{{\"metadata\":{{\"id\":\"{ids[0]}\"", $"{{\"metadata\":{{\"id\":\"{ids[0]}\",\"coauthors\":{coauthors}"),
+                    _ => "{\"id\":\"majnet\"}"
+                });
+                string[] Search(SongCollection collection, string keyword)
+                {
+                    collection.SortAndFilter(new SongOrder { Keyword = keyword });
+                    var found = collection.Select(song => song.Id).ToArray();
+                    collection.Reset();
+                    return found;
+                }
+                var songs = new List<ISongDetail>();
+
+                var full = await GetOnlineCollectionAsync(endpoint);
+                songs.AddRange(full);
+                Assert.That(full.Count, Is.EqualTo(2));
+                foreach (var keyword in new[] { "XMMCG7", "blue", "slask" })
+                {
+                    Assert.That(Search(full, keyword), Is.EqualTo(new[] { ids[0] }), keyword);
+                }
+
+                changesJson = "{\"to\":\"2026-11-03T00:00:00Z\",\"isComplete\":true,\"changes\":[]}";
+                var restored = await GetOnlineCollectionAsync(endpoint);
+                songs.AddRange(restored);
+                Assert.That(Search(restored, "xmmcg7"), Is.EqualTo(new[] { ids[0] }));
+
+                coauthors = "[]";
+                changesJson = "{\"to\":\"2026-11-04T00:00:00Z\",\"isComplete\":true,\"changes\":[" +
+                              $"{{\"chartId\":\"{ids[0]}\",\"kind\":1,\"changedAt\":\"2026-11-03T01:00:00Z\",\"metadata\":{{\"coauthors\":[]}}}}]}}";
+                var removed = await GetOnlineCollectionAsync(endpoint);
+                songs.AddRange(removed);
+                Assert.That(removed.Count, Is.EqualTo(2));
+                Assert.That(Search(removed, "xmmcg7"), Is.Empty);
+                Assert.That(http.Requests.Count(request => request.Uri.AbsolutePath.EndsWith("maichart/list")), Is.EqualTo(1));
+                foreach (var song in songs.Distinct().Cast<OnlineSongDetail>())
+                {
+                    song.Dispose();
+                }
+            });
+        }
+
         /// <summary>Checks that a cursor from an earlier server at the same address cannot drive an incremental refresh.</summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]
