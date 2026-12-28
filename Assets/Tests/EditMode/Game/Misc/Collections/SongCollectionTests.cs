@@ -171,6 +171,29 @@ namespace MajdataPlay.Tests.Game.Misc.Collections
             Assert.That(Hashes(collection), Is.EqualTo(expected));
         }
 
+        /// <summary>Checks that part of any coauthor name finds a chart regardless of case, without changing its designers.</summary>
+        /// <param name="keyword">The search keyword.</param>
+        /// <param name="expected">The expected hashes.</param>
+        [TestCase("xmmcg7", new[] { "hash-credited" })]
+        [TestCase("XMMCG", new[] { "hash-credited" })]
+        [TestCase("\u84DD\u767D", new[] { "hash-credited" })]
+        [TestCase("uploader", new[] { "hash-credited", "hash-plain" })]
+        [TestCase("nobody", new string[0])]
+        public void SortAndFilter_FiltersByCoauthor(string keyword, string[] expected)
+        {
+            var credited = new FakeSongDetail("hash-credited", designer: "Uploader@smile")
+            {
+                CoauthorNameValues = new[] { "Slask", "xmmcg7", "\u84DD\u767D" }
+            };
+            var plain = new FakeSongDetail("hash-plain", designer: "Uploader@smile");
+            var collection = new SongCollection("List", new ISongDetail[] { credited, plain });
+
+            collection.SortAndFilter(new SongOrder { Keyword = keyword });
+
+            Assert.That(Hashes(collection), Is.EqualTo(expected));
+            Assert.That(credited.Designers[4], Is.EqualTo("Uploader@smile"));
+        }
+
         /// <summary>Checks that a null keyword is treated as no filter and null options are rejected.</summary>
         [Test]
         public void SortAndFilter_HandlesNullInputs()

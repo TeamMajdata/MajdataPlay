@@ -24,6 +24,8 @@ namespace MajdataPlay
         string Artist { get; }
         string Description { get; }
         ReadOnlySpan<string> Designers { get; }
+        /// <summary>Gets the names of the credited coauthors, which are searchable but not displayed; empty for a chart without credits.</summary>
+        ReadOnlySpan<string> CoauthorNames => ReadOnlySpan<string>.Empty;
         ReadOnlySpan<string> Levels { get; }
         /// <summary>Gets the normalized inote SHA-256 hashes indexed by level; a missing or unknown level has no hash.</summary>
         ReadOnlySpan<string?> LevelHashes { get; }

@@ -1681,9 +1681,23 @@ namespace MajdataPlay
             }
         }
 
+        /// <summary>Completes the metadata of the chart list with the coauthors, which only the info API reports.</summary>
+        /// <param name="chartList">The charts of the list, whose coauthor names are replaced.</param>
+        /// <param name="infos">The info keyed by chart identity; a chart without info is left unchanged.</param>
+        private static void AddCoauthorNames(ReadOnlySpan<MajnetSongDetail> chartList, Dictionary<string, ChartInfo> infos)
+        {
+            foreach (var chart in chartList)
+            {
+                if (infos.TryGetValue(chart.Id, out var info))
+                {
+                    chart.CoauthorNames = ChartCatalog.GetCoauthorNames(info.Metadata);
+                }
+            }
+        }
+
         /// <summary>Fetches the file digests of an endpoint's charts and synchronizes them into the online chart cache.</summary>
         /// <param name="api">The endpoint which served the chart list.</param>
-        /// <param name="chartList">The charts of the list.</param>
+        /// <param name="chartList">The charts of the list, which receive the coauthor names of their info.</param>
         /// <param name="chartIds">The original SDK identifiers for the batch request.</param>
         /// <param name="changesTo">
         /// The end of the chart changes range queried before the list was read, which becomes the server's sync point
@@ -1711,6 +1725,7 @@ namespace MajdataPlay
             {
                 infos = new Dictionary<string, ChartInfo>(StringComparer.Ordinal);
                 AddInfos(infos, infoList);
+                AddCoauthorNames(chartList.Span, infos);
             }
             return await OnlineChartCache.Shared.SyncAsync(api, chartList, infos, infos is null ? null : changesTo).ConfigureAwait(false);
         }

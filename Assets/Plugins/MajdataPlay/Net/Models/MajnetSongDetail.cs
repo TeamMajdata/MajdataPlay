@@ -31,6 +31,9 @@ namespace MajdataPlay.Net.Models
         /// <summary>Gets or sets the username of the user who uploaded the chart.</summary>
         [Preserve]
         public string Uploader { get; set; } = string.Empty;
+        /// <summary>Gets or sets the usernames and nicknames of the credited coauthors, which the chart list leaves out.</summary>
+        [Preserve]
+        public string[] CoauthorNames { get; set; } = Array.Empty<string>();
         /// <summary>Gets or sets the moment the chart was uploaded.</summary>
         [Preserve]
         public DateTime Timestamp { get; set; }

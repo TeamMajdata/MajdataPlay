@@ -28,6 +28,8 @@ namespace MajdataPlay
         public string Artist { get; init; }
         public string Description { get; init; } = string.Empty;
         public ReadOnlySpan<string> Designers { get => _designers; }
+        /// <summary>Gets the usernames and nicknames of the coauthors credited by the server.</summary>
+        public ReadOnlySpan<string> CoauthorNames => _coauthorNames;
         public ReadOnlySpan<string> Levels { get => _levels; }
         /// <summary>Gets the level hashes reported by the server or computed from the downloaded chart.</summary>
         public ReadOnlySpan<string?> LevelHashes => _record.LevelHashes;
@@ -61,6 +63,8 @@ namespace MajdataPlay
         private readonly ApiEndpoint _serverInfo;
 
         private readonly string[] _designers = new string[7];
+        /// <summary>Stores the searchable names of the coauthors.</summary>
+        private readonly string[] _coauthorNames;
         private readonly string[] _levels = new string[7];
         private readonly string[] _tags = Array.Empty<string>();
 
@@ -141,6 +145,7 @@ namespace MajdataPlay
                                        .ToArray();
             }
             Description = songDetail.Description;
+            _coauthorNames = songDetail.CoauthorNames;
             using (var sb = ZString.CreateStringBuilder())
             {
                 sb.Append(songDetail.Uploader);
