@@ -5,6 +5,7 @@
 #define BASS_AAC_PLUGIN
 #endif
 using System.Collections.Generic;
+using AOT;
 using ManagedBass;
 using ManagedBass.Mix;
 #if UNITY_STANDALONE_WIN
@@ -54,6 +55,10 @@ namespace MajdataPlay.IO
         private static int s_bassDeviceOutputStream;
         /// <summary>Applies global volume once, downstream from capture and all track gains.</summary>
         private static BassOutputGain? s_bassOutputGain;
+        /// <summary>Synchronizes replacing the output gain between the main thread and BASS threads.</summary>
+        private static readonly object s_outputGainLock = new();
+        /// <summary>Roots the native sync callback for IL2CPP and Mono.</summary>
+        private static readonly SyncProcedure s_outputStreamFreedProcedure = OnOutputStreamFreed;
 #if UNITY_IOS || UNITY_EDITOR_OSX
         /// <summary>BASS resolves this name to the embedded iOS framework or the macOS dylib.</summary>
         internal const string AppleOpusPluginName = "bassopus";
@@ -293,7 +298,10 @@ namespace MajdataPlay.IO
 #if BASS_AAC_WINDOWS
                     _aacPlugin = RegisterDecoderPlugin(GetWindowsAacPluginPath());
 #endif
-                    ConfigureBassOutputGain(backend);
+                    lock (s_outputGainLock)
+                    {
+                        ConfigureBassOutputGain(backend);
+                    }
                     var info = Bass.Info;
                     MajDebug.LogInfo("Audio", $"[Bass]Min playback buffer length: {info.MinBufferLength}");
                     MajDebug.LogInfo("Audio", $"[Bass]Current device buffer length: {Bass.GetConfig(Configuration.DeviceBufferLength)}");
@@ -506,8 +514,11 @@ namespace MajdataPlay.IO
 #endif
                 try
                 {
-                    s_bassOutputGain?.Dispose();
-                    s_bassOutputGain = null;
+                    lock (s_outputGainLock)
+                    {
+                        s_bassOutputGain?.Dispose();
+                        s_bassOutputGain = null;
+                    }
                     if (BassGlobalMixer > 0)
                     {
                         Bass.StreamFree(BassGlobalMixer);
@@ -580,6 +591,7 @@ namespace MajdataPlay.IO
             catch (InvalidOperationException error)
             {
                 // Never leave playback at full volume on a backend without the native effect.
+                s_bassOutputGain = null;
                 MajDebug.LogWarning("Audio", $"[Bass] Independent recording gain unavailable, using per-source volume: {error.Message}");
             }
         }
@@ -587,13 +599,30 @@ namespace MajdataPlay.IO
         /// <summary>Restores playback gain when BASS has replaced its device stream after a format change.</summary>
         private static void RefreshBassOutputGain()
         {
-            if (s_bassOutputGain is null || s_bassOutputGain.TrySet(MajEnv.UserSettings.Volume.Global))
+            lock (s_outputGainLock)
             {
-                return;
+                if (s_bassOutputGain is null || s_bassOutputGain.TrySet(MajEnv.UserSettings.Volume.Global))
+                {
+                    return;
+                }
+                // Stays set meanwhile, or a sample loaded on another thread would apply the volume a second time.
+                s_bassOutputGain.Dispose();
+                ConfigureBassOutputGain(MajEnv.SystemSettings.Audio.Backend);
             }
-            s_bassOutputGain.Dispose();
-            s_bassOutputGain = null;
-            ConfigureBassOutputGain(MajEnv.SystemSettings.Audio.Backend);
+        }
+
+        /// <summary>Moves the playback volume to a new device stream when BASS has freed the current one.</summary>
+        [MonoPInvokeCallback(typeof(SyncProcedure))]
+        private static void OnOutputStreamFreed(int handle, int channel, int data, IntPtr user)
+        {
+            try
+            {
+                RefreshBassOutputGain();
+            }
+            catch (Exception e)
+            {
+                MajDebug.LogException(e);
+            }
         }
 
         public void ReadVolumeFromSettings()
@@ -1167,6 +1196,10 @@ namespace MajdataPlay.IO
             if (Bass.ChannelIsActive(stream) != PlaybackState.Playing && !Bass.ChannelPlay(stream))
             {
                 throw new InvalidOperationException($"Cannot start the Bass device output stream: {Bass.LastError}");
+            }
+            if (Bass.ChannelSetSync(stream, SyncFlags.Free, 0, s_outputStreamFreedProcedure) == 0)
+            {
+                MajDebug.LogWarning("Audio", $"[Bass] Cannot observe output format changes: {Bass.LastError}");
             }
             MajDebug.LogInfo("Audio", "[Bass] Created device output stream for playback volume and recording");
             s_bassDeviceOutputStream = stream;
