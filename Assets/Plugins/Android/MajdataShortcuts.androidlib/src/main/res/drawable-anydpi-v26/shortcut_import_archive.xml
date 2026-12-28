@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/shortcut_icon_background" />
+    <foreground>
+        <!-- Launchers show the middle 72dp of 108dp, so this leaves a third of the visible size for the margin. -->
+        <inset
+            android:drawable="@drawable/shortcut_glyph_archive"
+            android:inset="33%" />
+    </foreground>
+</adaptive-icon>

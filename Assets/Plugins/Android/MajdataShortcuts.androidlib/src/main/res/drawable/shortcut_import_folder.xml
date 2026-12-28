@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 7.1 has shortcuts but no adaptive icons. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:width="44dp"
+        android:height="44dp"
+        android:gravity="center">
+        <shape android:shape="oval">
+            <solid android:color="@color/shortcut_icon_background" />
+        </shape>
+    </item>
+    <item
+        android:width="24dp"
+        android:height="24dp"
+        android:drawable="@drawable/shortcut_glyph_folder"
+        android:gravity="center" />
+</layer-list>
