@@ -446,6 +446,61 @@ namespace MajdataPlay.Tests.Game.IO
             }
         }
 
+        /// <summary>Checks that a failed replacement protects playing streams and retries without scaling sources twice.</summary>
+        /// <param name="volume">The requested master volume, including mute.</param>
+        [TestCase(0.3f)]
+        [TestCase(0f)]
+        public void OutputGain_RebuildFailureProtectsPlaybackAndRetries(float volume)
+        {
+            using var music = PlayMusicWithOutputGain(volume, out var expectedPeak);
+            Assert.That(MeasureOutputPeak(), Is.EqualTo(expectedPeak).Within(0.005f));
+
+            FailOutputGainReplacement();
+
+            Assert.That(AudioManager.BassSourceGain, Is.EqualTo(1f), "new sources must not apply the master gain twice");
+            // BASS rounds the stream gain back to integer units when queried.
+            Assert.That(Bass.GlobalStreamVolume, Is.EqualTo((int)(volume * 10000)).Within(1));
+            // BASS ramps changes to the stream volume over the first block.
+            var tolerance = volume == 0f ? 0f : 0.005f;
+            var settled = SpinWait.SpinUntil(() => Math.Abs(MeasureOutputPeak() - expectedPeak) <= tolerance, 1000);
+            Assert.That(settled, Is.True, "the playing track must keep its volume while the effect is unavailable");
+
+            music.SetVolume(1f);
+            UnityMessages.Send(_manager, "Update");
+            Assert.That(Bass.GlobalStreamVolume, Is.EqualTo(10000), "the new output effect must take over");
+            Assert.That(MeasureOutputPeak(), Is.EqualTo(expectedPeak).Within(0.005f));
+            _settings.UserSettings.Volume.Global = 0.6f;
+            _manager.ReadVolumeFromSettings();
+            Assert.That(MeasureOutputPeak(), Is.EqualTo(0.3f).Within(0.005f));
+        }
+
+        /// <summary>Checks that recovering in the background respects the pause mute until the app resumes.</summary>
+        [Test]
+        public void OutputGain_RecoveryWhilePausedStaysMutedUntilResume()
+        {
+            using var music = PlayMusicWithOutputGain(0.3f, out var expectedPeak);
+            var savedMusicVolume = Bass.GlobalMusicVolume;
+            var savedSampleVolume = Bass.GlobalSampleVolume;
+            try
+            {
+                PrivateMember.InvokeStatic(typeof(AudioManager), "SetBassOutputPaused", true);
+                FailOutputGainReplacement();
+                Assert.That(Bass.GlobalStreamVolume, Is.Zero);
+
+                ChangeOutputFormat();
+                Assert.That(Bass.GlobalStreamVolume, Is.Zero);
+                Assert.That(MeasureOutputPeak(), Is.Zero);
+
+                PrivateMember.InvokeStatic(typeof(AudioManager), "SetBassOutputPaused", false);
+                Assert.That(MeasureOutputPeak(), Is.EqualTo(expectedPeak).Within(0.005f));
+            }
+            finally
+            {
+                Bass.GlobalMusicVolume = savedMusicVolume;
+                Bass.GlobalSampleVolume = savedSampleVolume;
+            }
+        }
+
         /// <summary>Checks that Awake registers the manager as the singleton.</summary>
         [Test]
         public void Awake_RegistersSingleton()
@@ -456,17 +511,25 @@ namespace MajdataPlay.Tests.Game.IO
         }
 
         /// <summary>Checks that destruction with a BASS backend disposes every sample, frees BASS and does not restore the output gain.</summary>
-        [Test]
-        public void OnDestroy_BassBackend_DisposesSamplesAndFreesBass()
+        /// <param name="pending">Whether the manager is waiting to restore the output effect.</param>
+        [TestCase(false)]
+        [TestCase(true)]
+        public void OnDestroy_BassBackend_DisposesSamplesAndFreesBass(bool pending)
         {
             var tap = AddSample("tap.wav", SFXSampleType.Tap);
             _samples.Add(null!);
             InstallOutputGain();
+            if (pending)
+            {
+                FailOutputGainReplacement();
+            }
             UnityMessages.Send(_manager, "OnDestroy");
 
             Assert.That(tap.Disposals, Is.EqualTo(1));
             Assert.That(PrivateMember.GetStaticField<int>(typeof(AudioManager), "s_bassDeviceOutputStream"), Is.EqualTo(0));
             Assert.That(PrivateMember.GetStaticField<BassOutputGain?>(typeof(AudioManager), "s_bassOutputGain"), Is.Null);
+            Assert.That(PrivateMember.GetStaticField<bool>(typeof(AudioManager), "s_outputGainPending"), Is.False);
+            Assert.That(Bass.GlobalStreamVolume, Is.EqualTo(10000));
         }
 
         /// <summary>Checks that destruction with the Unity backend leaves the samples alone.</summary>
@@ -512,6 +575,28 @@ namespace MajdataPlay.Tests.Game.IO
             Bass.GlobalStreamVolume = 10000;
             _settings.SystemSettings.Audio.Backend = SoundBackendOption.BassSimple;
             PrivateMember.InvokeStatic(typeof(AudioManager), "ConfigureBassOutputGain", SoundBackendOption.BassSimple);
+        }
+
+        /// <summary>Substitutes a valid sample channel that BASS cannot attach effects to for one refresh.</summary>
+        private void FailOutputGainReplacement()
+        {
+            var manager = typeof(AudioManager);
+            var output = PrivateMember.GetStaticField<int>(manager, "s_bassDeviceOutputStream");
+            var sample = Bass.CreateSample(2048, BassTestSupport.SampleRate, 1, 1, BassFlags.Default);
+            Assert.That(sample, Is.Not.Zero, Bass.LastError.ToString());
+            try
+            {
+                var channel = Bass.SampleGetChannel(sample);
+                Assert.That(Bass.ChannelGetInfo(channel, out _), Is.True, Bass.LastError.ToString());
+                PrivateMember.GetStaticField<BassOutputGain>(manager, "s_bassOutputGain").Dispose();
+                PrivateMember.SetStaticField(manager, "s_bassDeviceOutputStream", channel);
+                _manager.ReadVolumeFromSettings();
+            }
+            finally
+            {
+                PrivateMember.SetStaticField(manager, "s_bassDeviceOutputStream", output);
+                Bass.SampleFree(sample);
+            }
         }
 
         /// <summary>Switches the silent device to a different rate and waits for the replacement effect.</summary>
