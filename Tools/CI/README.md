@@ -68,8 +68,20 @@ The job clears custom signing variables and uses the engine development
 signature, which a phone may reject. It validates the new HAP before replacing
 `out/OpenHarmony/MajdataPlay.hap` in the job workspace. A failed build leaves
 the last verified HAP in place. Inspect `out/OpenHarmony/editor.log` on the Mac
-for editor errors. The copy, cache, logs and HAP stay on the authorized machine.
-This workflow has no artifact upload, store integration or release step.
+for editor errors. The project copy, caches and logs stay on the Mac.
+
+The build uploads only the verified `MajdataPlay.hap` as an unarchived Actions
+artifact for seven days. Manual builds stop there. A successful push to the
+current branch tip also updates [OpenHarmony Nightly](https://github.com/TeamMajdata/MajdataPlay/releases/tag/openharmony-nightly).
+The download name is `MajdataPlay-OpenHarmony-arm64-nightly.hap`. The release
+notes include the HAP checksum, exact source revision and licensing information.
+
+Only the Ubuntu publisher has `contents: write`. It downloads the artifact by
+ID, checks the package again, and serializes publication. The publisher stages
+a replacement before swapping the asset names and advances only the dedicated
+`openharmony-nightly` tag by fast-forward. Reruns of earlier commits skip
+publication. This job never updates the main `nightly`, the latest stable
+release, or any store.
 
 ## Git LFS
 
