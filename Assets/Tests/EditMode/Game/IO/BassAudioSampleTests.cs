@@ -195,6 +195,7 @@ namespace MajdataPlay.Tests.Game.IO
             var file = _temporary.Directory.CreateFile("sides.wav");
             file.WriteAllBytes(BassTestSupport.CreateWav(2, samples));
             using var sample = BassAudioSample.Create(file.Location, _mixer, normalize: false);
+            sample.CurrentSec = 0;
             sample.Play();
 
             var mixed = new float[BassTestSupport.SampleRate / 2];
