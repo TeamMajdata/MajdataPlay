@@ -50,6 +50,13 @@ the OpenHarmony module. These paths can be overridden in the service environment
 | `TUANJIE_EDITOR` | `/Applications/Tuanjie/Tuanjie.app/Contents/MacOS/Tuanjie` |
 | `DEVECO_HOME` | `/Applications/DevEco-Studio.app` |
 
+The Mac mini overrides both paths. Its editor and OpenHarmony module live in
+`/Volumes/iSCSI-Storage/workspace/Editor/2022.3.62t21`, with the executable at
+`Tuanjie.app/Contents/MacOS/Tuanjie` inside that directory. DevEco Studio lives
+at `/Volumes/iSCSI-Storage/workspace/DevEco-Studio.app`. If the editor reports
+`No valid Unity Editor license found`, activate Tuanjie for the runner account
+and rerun the failed job. This workflow never uses the Unity 6 license secrets.
+
 The checkout lives at `projects/OpenHarmony` in the job workspace. After a
 recursive checkout and `bash Tools/CI/fetch_ffmpeg_lfs.sh`, run
 `bash Tools/CI/build_openharmony_runner.sh` from that checkout. It requires

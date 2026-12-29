@@ -47,6 +47,9 @@ assert Path(argument("-projectPath")).parent == Path.cwd().parent
 assert "-development" not in sys.argv and "-exportProject" not in sys.argv
 assert "OHOS_KEYSTORE" not in os.environ and "OHOS_KEY_PASSWORD" not in os.environ
 assert Path(os.environ["NPM_CONFIG_USERCONFIG"]).parent == Path(os.environ["RUNNER_TEMP"])
+if os.environ["RESULT"] == "unlicensed":
+    Path(argument("-logFile")).write_text("private details: No valid Unity Editor license found.")
+    sys.exit(1)
 if os.environ["RESULT"] == "failed":
     sys.exit(101)
 if os.environ["RESULT"] != "missing":
@@ -69,6 +72,16 @@ if os.environ["RESULT"] != "missing":
         run = self.build("success")
         self.assertEqual(run.returncode, 0, run.stdout)
         self.assertEqual(self.output.read_bytes(), package)
+
+    def test_reports_only_the_current_license_failure_without_printing_the_log(self):
+        run = self.build("unlicensed")
+        self.assertEqual(run.returncode, 1)
+        self.assertIn("Activate Tuanjie", run.stdout)
+        self.assertNotIn("private details", run.stdout)
+        retry = self.build("failed")
+        self.assertEqual(retry.returncode, 101)
+        self.assertNotIn("Activate Tuanjie", retry.stdout)
+        self.assertIn("code 101", retry.stdout)
 
     def test_rejects_missing_or_incomplete_output_and_propagates_failure(self):
         (self.source / "fixture.hap").write_bytes(archive(omit="libSkiaSharp.so").getvalue())
