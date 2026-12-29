@@ -1,0 +1,71 @@
+name: OpenHarmony CI
+
+on:
+  push:
+    branches: [platform/OpenHarmony]
+  pull_request:
+    branches: [platform/OpenHarmony]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: OpenHarmony checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/workflows
+            Tools/CI
+            Tools/Tuanjie
+            Tools/Tests/Modules/MacRunnerValidation
+            Tools/Tests/Modules/CurlAbiValidation
+            Tools/Tests/Modules/OpenHarmonyImportValidation
+            Assets/Plugins/MajdataPlay/Net/Curl/Plugins/OpenHarmony
+            Assets/Plugins/OpenHarmony
+            Assets/Plugins/Android/MajdataShortcuts.androidlib
+            Assets/Scripts/Misc/Import/OpenHarmony
+            Assets/Scripts/Global/Managers
+
+      - name: Validate the curl importer and chart import resources
+        run: |
+          python3 -B Tools/Tests/Modules/CurlAbiValidation/test_openharmony.py
+          python3 -B Tools/Tests/Modules/OpenHarmonyImportValidation/test_entry_resources.py
+
+      - name: Test the build script and HAP checks
+        run: python3 -B -m unittest discover -s Tools/Tests/Modules/MacRunnerValidation -p 'test_openharmony*.py'
+
+  build-openharmony:
+    name: Build ARM64 HAP
+    needs: validate
+    # Only trusted commits on this repository's platform branch may run on the Mac.
+    if: >-
+      github.repository == 'TeamMajdata/MajdataPlay' &&
+      github.ref == 'refs/heads/platform/OpenHarmony' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: [self-hosted, macOS, ARM64, majplay-ohos]
+    timeout-minutes: 120
+    concurrency:
+      group: majplay-ohos
+      cancel-in-progress: false
+    defaults:
+      run:
+        shell: bash
+        working-directory: projects/OpenHarmony
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          path: projects/OpenHarmony
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Fetch FFmpeg native libraries
+        run: bash Tools/CI/fetch_ffmpeg_lfs.sh
+
+      - name: Build and verify the local HAP
+        run: bash Tools/CI/build_openharmony_runner.sh

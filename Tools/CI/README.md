@@ -5,7 +5,7 @@ as `majplay-ci`. Both services may use the existing HTTP proxy
 `http://127.0.0.1:10808`; configure it in their service environment, including
 lowercase `http_proxy` and `https_proxy` for tools that require them.
 
-## Three concurrent runner instances
+## Runner instances
 
 | Runner directory | Custom label | Build | Work directory |
 | --- | --- | --- | --- |
@@ -13,13 +13,56 @@ lowercase `http_proxy` and `https_proxy` for tools that require them.
 | `~/actions-runner-apple` | `majplay-apple` | macOS | `~/actions-runner-apple/_work-macos` |
 | `~/actions-runner-ios` | `majplay-ios` | iOS | `~/actions-runner-apple/_work` |
 
-All three runners register with `self-hosted`, `macOS`, and `ARM64` labels. The
+The OpenHarmony job uses a fourth runner on the same Mac. Its installation and
+work directory are on the workspace volume.
+
+| Runner directory | Custom label | Build | Work directory |
+| --- | --- | --- | --- |
+| `/Volumes/iSCSI-Storage/workspace/actions-runner-ohos` | `majplay-ohos` | OpenHarmony | `/Volumes/iSCSI-Storage/workspace/actions-runner-ohos/_work` |
+
+All four runners register with `self-hosted`, `macOS`, and `ARM64` labels. The
 Apple matrix maps its two targets to different custom labels, so Android, macOS
 and iOS can run simultaneously on the Mac. Work directories must be distinct:
 concurrent jobs must not share the runner's `_temp` or `_actions` directories.
 The iOS runner deliberately inherits the former Apple work directory to preserve
 absolute paths in its existing IL2CPP cache. The macOS checkout is moved once to
 `_work-macos`; its Git objects and Library are retained.
+
+## OpenHarmony CI
+
+[`openharmony.yml`](../../.github/workflows/openharmony.yml) runs the curl,
+chart import and HAP checks on GitHub-hosted Linux for pushes and pull requests
+targeting `platform/OpenHarmony`. Only a push or manual run on this branch in
+`TeamMajdata/MajdataPlay` can reach the Mac. The Actions UI only offers manual
+dispatch once the workflow also exists on the default branch. Keep the branch
+protected and restrict runner access to trusted workflows. A runner label
+selects a machine and grants no isolation.
+
+Register the ARM64 runner as `majplay-ohos` with the same custom label and the
+default `_work` directory. Run it under `majplay-ci` with its own launchd service.
+Provision the [Tuanjie toolchain](../Tuanjie/README.md#requirements) and activate
+Tuanjie **2022.3.62t21** for the service account. Verify access to the workspace,
+Git LFS, the package registries and `ohpm` from that service. The editor needs
+the OpenHarmony module. These paths can be overridden in the service environment.
+
+| Variable | Default |
+| --- | --- |
+| `TUANJIE_EDITOR` | `/Applications/Tuanjie/Tuanjie.app/Contents/MacOS/Tuanjie` |
+| `DEVECO_HOME` | `/Applications/DevEco-Studio.app` |
+
+The checkout lives at `projects/OpenHarmony` in the job workspace. After a
+recursive checkout and `bash Tools/CI/fetch_ffmpeg_lfs.sh`, run
+`bash Tools/CI/build_openharmony_runner.sh` from that checkout. It requires
+`GITHUB_WORKSPACE` and `RUNNER_TEMP` and prepares the sibling project
+`projects/Tuanjie-2022.3.62t21`. Keep its Library locally for incremental builds.
+One build at a time uses the copy. Never open the Unity 6 checkout in Tuanjie.
+
+The job clears custom signing variables and uses the engine development
+signature, which a phone may reject. It validates the new HAP before replacing
+`out/OpenHarmony/MajdataPlay.hap` in the job workspace. A failed build leaves
+the last verified HAP in place. Inspect `out/OpenHarmony/editor.log` on the Mac
+for editor errors. The copy, cache, logs and HAP stay on the authorized machine.
+This workflow has no artifact upload, store integration or release step.
 
 ## Git LFS
 
