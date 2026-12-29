@@ -1,6 +1,7 @@
 using Cysharp.Threading.Tasks;
 using MajdataPlay.Diagnostics;
 using MajdataPlay.IO;
+using MajdataPlay.Settings;
 using MajdataPlay.Threading;
 using MajdataPlay.Utils;
 using ManagedBass;
@@ -140,7 +141,9 @@ namespace MajdataPlay.Scenes.List
                     previewLengthSec = Math.Max(0, previewLengthSec);
                 }
                 MajDebug.LogDebug($"Playing preview song\nOffset: {previewOffsetSec}s\nLength: {previewLengthSec}s");
-                previewSample.SetVolume(MajEnv.UserSettings.Volume.BGM);
+                var chartSetting = ChartSettingStorage.FindSetting(info.Hash);
+                var previewVolume = MajEnv.UserSettings.Volume.GetChartVolume(chartSetting, isPreview: true);
+                previewSample.SetVolume(previewVolume);
                 //set sample.CurrentSec Not implmented
                 previewSample.IsLoop = true;
                 if(previewSample.CanSeek)
@@ -182,18 +185,17 @@ namespace MajdataPlay.Scenes.List
                                 for (var i = 1f; i > 0; i = i - 0.2f)
                                 {
                                     token.ThrowIfCancellationRequested();
-                                    previewSample.Volume = i * MajEnv.UserSettings.Volume.BGM;
+                                    previewSample.Volume = i * previewVolume;
                                     await UniTask.Delay(100, cancellationToken: token, cancelImmediately: true);
                                 }
                                 previewSample.Pause();
                                 await UniTask.Delay(1000, cancellationToken: token, cancelImmediately: true);
-                                previewSample.Volume = MajEnv.UserSettings.Volume.BGM;
+                                previewSample.Volume = previewVolume;
                                 previewSample.CurrentSec = previewOffsetSec;
                                 previewSample.Play();
                             }
                         }
                     }
-                    previewSample.Volume = MajEnv.UserSettings.Volume.BGM;
                     await UniTask.Yield(token, cancelImmediately: true);
                 }
             }

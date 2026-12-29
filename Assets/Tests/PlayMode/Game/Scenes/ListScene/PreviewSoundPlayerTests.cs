@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Threading;
 using MajdataPlay.Scenes.List;
+using MajdataPlay.Settings;
 using MajdataPlay.Tests.Game.Scenes.PlayMode.Support;
 using MajSimai;
 using NUnit.Framework;
@@ -81,6 +82,46 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ListScene
             Assert.That(_player.IsPreviewPending(song), Is.True);
             Assert.That(_player.IsPreviewPlaying(song), Is.True);
             Assert.That(Sfx("bgm_select.mp3").LastSetVolume, Is.EqualTo(0.6f).Within(1e-4f));
+            Assert.That(ChartSettingStorage.FindSetting(song.Hash), Is.Null, "Previewing a song must not create settings.");
+        }
+
+        /// <summary>Checks that the chart offset survives a preview loop without changing the menu music.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator Play_KeepsChartVolumeOffsetAcrossLoops()
+        {
+            var volume = MajEnv.UserSettings.Volume;
+            volume.LoudnessNormalization = true;
+            volume.BGM = 0.6f;
+            var sample = new FakeAudioSample("preview", TimeSpan.FromSeconds(60));
+            var song = Song("majtest-preview-volume", sample, ("demo_len", "10"));
+            ChartSettingStorage.GetSetting(song).TrackVolumeOffset = -0.25f;
+
+            yield return PlayAndWait(song, sample);
+
+            Assert.That(sample.LastSetVolume, Is.EqualTo(0.35f).Within(1e-5f));
+            Assert.That(Sfx("bgm_select.mp3").LastSetVolume, Is.EqualTo(0.6f));
+            sample.CurrentSec = 9.9;
+            yield return WaitUntil(() => sample.PlayCount > 1, 5f);
+            yield return null;
+
+            Assert.That(sample.Volume, Is.EqualTo(0.35f).Within(1e-5f));
+            Assert.That(volume.BGM, Is.EqualTo(0.6f));
+        }
+
+        /// <summary>Checks that a positive chart offset cannot unmute song previews.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator Play_MutedBgmKeepsPreviewSilent()
+        {
+            MajEnv.UserSettings.Volume.BGM = 0f;
+            var sample = new FakeAudioSample("preview", TimeSpan.FromSeconds(60));
+            var song = Song("majtest-preview-muted", sample);
+            ChartSettingStorage.GetSetting(song).TrackVolumeOffset = 0.25f;
+
+            yield return PlayAndWait(song, sample);
+
+            Assert.That(sample.Volume, Is.Zero);
         }
 
         /// <summary>Checks that invalid, negative and repeated demo commands are ignored.</summary>
@@ -176,6 +217,10 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ListScene
             var secondSample = new FakeAudioSample("second", TimeSpan.FromSeconds(60));
             var first = Song("majtest-preview-first", firstSample);
             var second = Song("majtest-preview-second", secondSample);
+            MajEnv.UserSettings.Volume.BGM = 0.5f;
+            MajEnv.UserSettings.Volume.LoudnessNormalization = false;
+            ChartSettingStorage.GetSetting(first).TrackVolumeOffset = -0.25f;
+            ChartSettingStorage.GetSetting(second).TrackVolumeOffset = 0.25f;
 
             _player.PlayPreviewSound(first, 10000, _source.Token);
             yield return PlayAndWait(second, secondSample);
@@ -183,6 +228,7 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ListScene
             Assert.That(_player.IsPreviewPending(first), Is.False);
             Assert.That(_player.IsPreviewPlaying(second), Is.True);
             Assert.That(firstSample.PlayCount, Is.EqualTo(0));
+            Assert.That(secondSample.Volume, Is.EqualTo(0.75f));
         }
 
         /// <summary>Checks that destroying the player restores the list music volume.</summary>

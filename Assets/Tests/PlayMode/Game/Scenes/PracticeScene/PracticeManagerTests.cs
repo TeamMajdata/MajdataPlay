@@ -4,6 +4,7 @@ using MajdataPlay.IO;
 using MajdataPlay.Numerics;
 using MajdataPlay.Scenes.Game;
 using MajdataPlay.Scenes.Practice;
+using MajdataPlay.Settings;
 using MajdataPlay.Tests.Game.Scenes.PlayMode.Support;
 using MajSimai;
 using NUnit.Framework;
@@ -119,6 +120,22 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.PracticeScene
             Assert.That(_manager.endTimeText.text, Is.EqualTo("1:00.000"));
             Assert.That(MajEnv.UserSettings.Touch.TouchSimulationRadius, Is.EqualTo(0f));
             Assert.That(InputManager.TouchButtonRingEdge, Is.EqualTo(4.8f).Within(1e-4f));
+        }
+
+        /// <summary>Checks that the range editor adds the chart offset to its preview volume.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator Start_AppliesChartVolumeOffsetToPreview()
+        {
+            var volume = MajEnv.UserSettings.Volume;
+            volume.LoudnessNormalization = true;
+            volume.BGM = 0.7f;
+            ChartSettingStorage.GetSetting(_song).TrackVolumeOffset = 0.15f;
+
+            yield return StartScene();
+
+            Assert.That(_track.Volume, Is.EqualTo(0.85f).Within(1e-5f));
+            Assert.That(volume.BGM, Is.EqualTo(0.7f));
         }
 
         /// <summary>Checks that a remembered range is restored.</summary>

@@ -1,3 +1,5 @@
+using FakeAudioSample = MajdataPlay.Tests.Game.Scenes.PlayMode.Support.FakeAudioSample;
+using FakeSongDetail = MajdataPlay.Tests.Game.Scenes.PlayMode.Support.FakeSongDetail;
 using PlaybackSettings = MajdataNet.Client.Models.PlaybackSettings;
 using Cysharp.Threading.Tasks;
 using System;
@@ -125,6 +127,34 @@ namespace MajdataPlay.Tests.Game.GamePlay.Manager
 
             Assert.That(_manager.IsPracticeMode, Is.True);
             Assert.That(_manager.Mode, Is.EqualTo(GameMode.Practice));
+        }
+
+        /// <summary>Checks that loading a cached track applies the current chart offset once, before backend gain.</summary>
+        /// <param name="normalize">Whether loudness normalization is enabled.</param>
+        /// <param name="offset">The current chart's music volume offset.</param>
+        /// <param name="expected">The clamped volume sent to the sample.</param>
+        [TestCase(true, -0.25f, 0.5f)]
+        [TestCase(true, 0.5f, 1.25f)]
+        [TestCase(false, 0.5f, 1.25f)]
+        [TestCase(true, -2f, 0f)]
+        [TestCase(true, 2f, 2f)]
+        public void LoadAudioTrack_AppliesChartVolumeOffset(bool normalize, float offset, float expected)
+        {
+            var volume = _settings.UserSettings.Volume;
+            volume.Track = 0.75f;
+            volume.LoudnessNormalization = normalize;
+            using var sample = new FakeAudioSample { Volume = 0.1f };
+            var song = new FakeSongDetail("volume") { AudioTrack = sample };
+            var game = new GameInfo(GameMode.Normal, null!, null!);
+            game.ChartSettings.TrackVolumeOffset = offset;
+            PrivateMember.SetField(_manager, "_gameInfo", game);
+            PrivateMember.SetField(_manager, "_songDetail", song);
+            PrivateMember.SetField(_manager, "_chartSetting", game.ChartSettings);
+
+            PrivateMember.Invoke<UniTask>(_manager, "LoadAudioTrack").GetAwaiter().GetResult();
+
+            Assert.That(sample.LastSetVolume, Is.EqualTo(expected));
+            Assert.That(volume.Track, Is.EqualTo(0.75f));
         }
 
         /// <summary>Checks that dan mods with typed values override the player's mods.</summary>

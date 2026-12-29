@@ -1,3 +1,4 @@
+using MajdataPlay.Numerics;
 using MajdataPlay.Settings.OptionEnumerators;
 #nullable enable
 namespace MajdataPlay.Settings
@@ -66,5 +67,20 @@ namespace MajdataPlay.Settings
         [Range("0", "2")]
         [OptionEnumerator(typeof(AudioVolumeEnumerator))]
         public float Voice { get; set; } = SettingDefaults.Volume.Voice;
+
+        /// <summary>Combines the scene volume with the chart offset before the backend applies its measured gain.</summary>
+        /// <param name="chartSetting">The selected chart's settings, or null for a preview with no saved settings.</param>
+        /// <param name="isPreview">Whether the music is a preview controlled by the BGM volume.</param>
+        /// <returns>The volume from zero to two. A muted preview stays silent even with a positive offset.</returns>
+        internal float GetChartVolume(ChartSetting? chartSetting, bool isPreview = false)
+        {
+            var volume = isPreview ? BGM : Track;
+            if (isPreview && volume <= 0f)
+            {
+                return 0f;
+            }
+            var offset = chartSetting?.TrackVolumeOffset ?? SettingDefaults.Chart.TrackVolumeOffset;
+            return (volume + offset).Clamp(0f, 2f);
+        }
     }
 }

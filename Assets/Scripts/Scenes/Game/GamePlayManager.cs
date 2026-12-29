@@ -96,6 +96,10 @@ namespace MajdataPlay.Scenes.Game
         // Data
         public bool IsPracticeMode => _gameInfo.IsPracticeMode;
         internal GameMode Mode => _gameInfo.Mode;
+
+        /// <summary>Gets the current chart volume before normalization, including when pre-roll replaces the sample.</summary>
+        private float TrackVolume => MajEnv.UserSettings.Volume.GetChartVolume(_chartSetting);
+
         public MaiScore? HistoryScore { get; private set; }
         public Material BreakMaterial { get; private set; }
         public Material DefaultMaterial { get; private set; }
@@ -203,8 +207,6 @@ namespace MajdataPlay.Scenes.Game
         private ChartSetting _chartSetting;
         private ISongDetail _songDetail;
 
-        private float _trackVolume = 1f;
-
         private GameplayScreenRotationAngleOption _screenRotationAngle = GameplayScreenRotationAngleOption.Zero;
 
         private AudioSampleWrap? _audioSample = null;
@@ -307,7 +309,6 @@ namespace MajdataPlay.Scenes.Game
                 _audioTimeOffsetSec += _chartSetting.AudioOffset * MajEnv.FRAME_LENGTH_SEC;
                 _displayOffsetSec = _systemSettings.Debug.DisplayOffset * MajEnv.FRAME_LENGTH_SEC;
             }
-            _trackVolume = (MajEnv.UserSettings.Volume.Track + _chartSetting.TrackVolumeOffset).Clamp(0, 2);
 #if !UNITY_EDITOR && UNITY_STANDALONE
             if(_systemSettings.Common.HideCursorInGame)
             {
@@ -689,7 +690,7 @@ namespace MajdataPlay.Scenes.Game
                 throw new InvalidAudioTrackException("Failed to decode audio track", string.Empty);
             }
             _audioSample = audioSample;
-            _audioSample.SetVolume(_trackVolume);
+            _audioSample.SetVolume(TrackVolume);
             _audioSample.Speed = PlaybackSpeed;
             _audioSample.IsLoop = false;
             _audioSample.CurrentSec = 0;
@@ -1007,7 +1008,7 @@ namespace MajdataPlay.Scenes.Game
             {
                 _audioSample = preRollSample;
                 _preRollSeconds = (float)((PreRollAudioSample)preRollSample!).PreRollSeconds;
-                _audioSample!.SetVolume(_trackVolume);
+                _audioSample!.SetVolume(TrackVolume);
             }
             // The answer track needs the same pre-roll, so it is built only after the length is known.
             _generateAnswerSFXTask = _noteAudioManager.BuildAnswerTrack(_hasPreRollMusic ? _preRollSeconds : 0f);
@@ -1188,7 +1189,7 @@ namespace MajdataPlay.Scenes.Game
             if (IsPracticeMode)
             {
                 var elapsedSeconds = 0f;
-                var originVol = _trackVolume;
+                var originVol = TrackVolume;
 
                 BgHeaderFadeOut();
                 try
@@ -1200,6 +1201,8 @@ namespace MajdataPlay.Scenes.Game
                         await UniTask.Yield();
                         elapsedSeconds += MajTimeline.DeltaTime;
                     }
+                    token.ThrowIfCancellationRequested();
+                    _audioSample.Volume = originVol;
                 }
                 catch (Exception e)
                 {
@@ -1209,7 +1212,7 @@ namespace MajdataPlay.Scenes.Game
             else
             {
                 token.ThrowIfCancellationRequested();
-                _audioSample.Volume = _trackVolume;
+                _audioSample.Volume = TrackVolume;
                 await UniTask.Delay(3000);
                 token.ThrowIfCancellationRequested();
                 BgHeaderFadeOut();
@@ -1861,7 +1864,7 @@ namespace MajdataPlay.Scenes.Game
             await UniTask.Delay(delayMiliseconds);
             ClearAllResources();
             var remainingSeconds = 1f;
-            var originVol = _trackVolume;
+            var originVol = TrackVolume;
             _audioSample!.Volume = 0;
             while (remainingSeconds > 0)
             {

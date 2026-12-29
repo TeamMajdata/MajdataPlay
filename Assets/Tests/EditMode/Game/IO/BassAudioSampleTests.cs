@@ -404,6 +404,41 @@ namespace MajdataPlay.Tests.Game.IO
             Assert.That(sample.Volume, Is.EqualTo(balanced).Within(1e-3));
         }
 
+        /// <summary>Checks that chart offsets scale the mixed signal on a track with a measured loudness.</summary>
+        /// <param name="normalize">Whether the backend uses loudness or peak normalization.</param>
+        [TestCase(true)]
+        [TestCase(false)]
+        public void Mixer_ChartVolumeOffsetScalesNormalizedOutput(bool normalize)
+        {
+            var volume = _settings.UserSettings.Volume;
+            volume.LoudnessNormalization = normalize;
+            volume.Track = 0.75f;
+            var chart = new ChartSetting();
+            var wav = BassTestSupport.CreateSineWave(2, 2 * BassTestSupport.SampleRate, 0.9f);
+            using var music = CreateSample("volume.wav", wav, mixed: true, normalize: true, speedChange: true);
+            var level = GetLevel(music);
+            var buffer = new float[16384];
+            music.CurrentSec = 0;
+            music.Play();
+
+            foreach (var (offset, expectedVolume) in new[] { (0f, 0.75f), (-0.25f, 0.5f), (0.5f, 1.25f), (-1f, 0f) })
+            {
+                chart.TrackVolumeOffset = offset;
+                music.SetVolume(volume.GetChartVolume(chart));
+                var bytes = Bass.ChannelGetData(_mixer, buffer, buffer.Length * sizeof(float));
+                Assert.That(bytes, Is.EqualTo(buffer.Length * sizeof(float)));
+
+                // Skip the mixer's volume ramp at the start of the block.
+                var peak = 0f;
+                for (var i = buffer.Length / 2; i < buffer.Length; i++)
+                {
+                    peak = Math.Max(peak, Math.Abs(buffer[i]));
+                }
+                var expected = level.Peak * level.Gain(normalize) * volume.Global * expectedVolume;
+                Assert.That(peak, Is.EqualTo(expected).Within(0.002f), $"offset {offset}");
+            }
+        }
+
         /// <summary>Checks that a quiet track is raised no further than its peak allows.</summary>
         /// <param name="mixed">Whether to test the mixer sample instead of the simple one.</param>
         [TestCase(false)]
@@ -479,12 +514,16 @@ namespace MajdataPlay.Tests.Game.IO
                 using var wrapped = AudioManager.TryCreatePreRollMusic(music, 0.5);
                 Assert.That(wrapped, Is.Not.Null);
                 var level = GetLevel(music);
+                var volume = _settings.UserSettings.Volume;
+                volume.Track = 1f;
+                var chart = new ChartSetting { TrackVolumeOffset = -0.2f };
 
                 foreach (var enabled in new[] { true, false })
                 {
-                    _settings.UserSettings.Volume.LoudnessNormalization = enabled;
-                    music.SetVolume(0.8f);
-                    wrapped!.SetVolume(0.8f);
+                    volume.LoudnessNormalization = enabled;
+                    var trackVolume = volume.GetChartVolume(chart);
+                    music.SetVolume(trackVolume);
+                    wrapped!.SetVolume(trackVolume);
                     Assert.That(wrapped.Volume, Is.EqualTo(0.4f * level.Gain(enabled)).Within(1e-4f), $"switch {enabled}");
                     Assert.That(wrapped.Volume, Is.EqualTo(music.Volume).Within(1e-5f), $"switch {enabled}");
                 }
