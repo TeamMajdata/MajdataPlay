@@ -114,6 +114,9 @@ out.log
 !/Tools/Tests/Modules/AndroidJavaGeneratorValidation/AndroidJavaGeneratorValidation.csproj
 /Assets/Plugins/MajdataPlay/Platform/Android/MajdataPlay.SourceGenerators.AndroidJava.dll.meta
 
+# Standalone Roslyn syntax check used by PR preflight.
+!/Tools/Tests/Modules/PlatformSyntaxValidation/PlatformSyntaxValidation.csproj
+
 # Independent storage validation harness (not a Unity-generated project).
 !/Tools/Tests/Modules/FileSystemValidation/FileSystemValidation.csproj
 !/Tools/Tests/Modules/ChartStorageValidation/ChartStorageValidation.csproj
