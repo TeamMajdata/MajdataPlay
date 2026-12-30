@@ -486,7 +486,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
                 return;
             }
 
-#if !(UNITY_ANDROID || UNITY_IOS)
+#if !(UNITY_ANDROID || UNITY_IOS || UNITY_OPENHARMONY)
             if (IsUseButtonRingForTouch && _buttonPos is { } button)
             {
                 while (!IsJudged && NoteManager.TryUseButtonClickEvent(button, ThisFrameSec, out var buttonTime))

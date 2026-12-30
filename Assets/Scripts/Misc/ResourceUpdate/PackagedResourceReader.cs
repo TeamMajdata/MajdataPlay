@@ -1,6 +1,11 @@
 using System;
 using MajdataPlay.Diagnostics;
 using MajdataPlay.IO.Storage;
+#if UNITY_OPENHARMONY && !UNITY_EDITOR
+using System.IO;
+using System.Threading;
+using UnityEngine.Networking;
+#endif
 
 #nullable enable
 namespace MajdataPlay.ResourceUpdate
@@ -9,7 +14,8 @@ namespace MajdataPlay.ResourceUpdate
     /// <remarks>
     /// Opening a jar location reads and indexes the entire APK, so reading files one by one repeats that work for every
     /// file. This reader opens the APK on its first read and keeps it until disposal. Native packaged roots are read file
-    /// by file. A reader is not thread-safe; each extraction worker owns its own.
+    /// by file. A reader is not thread-safe; each extraction worker owns its own. OpenHarmony reads every file through
+    /// UnityWebRequest instead, which only works on the Unity main thread.
     /// </remarks>
     internal sealed class PackagedResourceReader : IDisposable
     {
@@ -38,6 +44,9 @@ namespace MajdataPlay.ResourceUpdate
         {
             try
             {
+#if UNITY_OPENHARMONY && !UNITY_EDITOR
+                data = ReadWithWebRequest(PackagedResources.GetLocation(relativePath, _rootLocation));
+#else
                 if (_isArchive)
                 {
                     _archive ??= FileSystem.Directory.OpenArchiveReader(_rootLocation);
@@ -47,6 +56,7 @@ namespace MajdataPlay.ResourceUpdate
                 {
                     data = FileSystem.File.Open(PackagedResources.GetLocation(relativePath, _rootLocation)).ReadAllBytes();
                 }
+#endif
                 return true;
             }
             catch (Exception exception)
@@ -56,6 +66,27 @@ namespace MajdataPlay.ResourceUpdate
                 return false;
             }
         }
+
+#if UNITY_OPENHARMONY && !UNITY_EDITOR
+        /// <summary>Reads one packaged file with a blocking web request on the Unity main thread.</summary>
+        /// <param name="location">The packaged file location below Unity's streaming assets path.</param>
+        /// <returns>The packaged bytes.</returns>
+        /// <exception cref="IOException">The request failed.</exception>
+        private static byte[] ReadWithWebRequest(string location)
+        {
+            using var request = UnityWebRequest.Get(location);
+            var operation = request.SendWebRequest();
+            while (!operation.isDone)
+            {
+                Thread.Sleep(1);
+            }
+            if (request.result != UnityWebRequest.Result.Success)
+            {
+                throw new IOException($"Cannot read packaged file '{location}': {request.error}");
+            }
+            return request.downloadHandler.data ?? Array.Empty<byte>();
+        }
+#endif
 
         /// <summary>Closes the APK when it was opened.</summary>
         public void Dispose()

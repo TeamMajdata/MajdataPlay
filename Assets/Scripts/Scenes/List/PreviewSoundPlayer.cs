@@ -4,7 +4,6 @@ using MajdataPlay.IO;
 using MajdataPlay.Settings;
 using MajdataPlay.Threading;
 using MajdataPlay.Utils;
-using ManagedBass;
 using System;
 using System.Collections;
 using System.Collections.Generic;

@@ -184,7 +184,7 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             Assert.That(Step(1.5f, sensors | Buttons("7812")), Is.EqualTo(FnAction.FastPractice));
         }
 
-#if !(UNITY_ANDROID || UNITY_IOS)
+#if !(UNITY_ANDROID || UNITY_IOS || UNITY_OPENHARMONY)
         /// <summary>Checks that an outer TouchHold also reserves its accepted ring button.</summary>
         /// <returns>The coroutine waiting for the touch hold to start.</returns>
         [UnityTest]

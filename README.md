@@ -42,7 +42,7 @@ MajdataPlay is a Unity project. Do not open or build it with dotnet, Visual Stud
 
 ## Releases
 
-[Stable](https://github.com/TeamMajdata/MajdataPlay/releases/latest) | [Nightly](https://github.com/TeamMajdata/MajdataPlay/releases/tag/nightly)
+[Stable](https://github.com/TeamMajdata/MajdataPlay/releases/latest) | [Nightly](https://github.com/TeamMajdata/MajdataPlay/releases/tag/nightly) | [OpenHarmony Nightly](https://github.com/TeamMajdata/MajdataPlay/releases/tag/openharmony-nightly)
 
 ## Reporting Problems
 

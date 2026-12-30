@@ -88,7 +88,7 @@ namespace MajdataPlay.Settings
             set => _fpsLimit = Math.Max(-1, value);
         }
 
-#if (UNITY_ANDROID || UNITY_IOS) && !UNITY_EDITOR
+#if (UNITY_ANDROID || UNITY_IOS || UNITY_OPENHARMONY) && !UNITY_EDITOR
         [HideInSettingUI]
 #endif
         [OptionEnumerator(typeof(EngineBooleanSettingEnumerator))]

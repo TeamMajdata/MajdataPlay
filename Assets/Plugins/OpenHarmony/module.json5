@@ -1,0 +1,96 @@
+{
+  "module": {
+    "name": "entry",
+    "type": "entry",
+    "description": "$string:module_desc",
+    "mainElement": "TuanjiePlayerAbility",
+    "deviceTypes": [
+      "default",
+      "tablet"
+    ],
+    "metadata": [
+      {
+        "name": "ArkTSPartialUpdate",
+        "value": "true"
+      },
+      {
+        "name": "partialUpdateStrictCheck",
+        "value": "warn"
+      }
+    ],
+    "deliveryWithInstall": true,
+    "installationFree": false,
+    "pages": "$profile:main_pages",
+    "requestPermissions": [
+      {
+        "name": "ohos.permission.READ_WRITE_DOWNLOAD_DIRECTORY",
+        "usedScene": {
+          "abilities": [
+            "TuanjiePlayerAbility"
+          ],
+          "when": "inuse"
+        },
+        "reason": "$string:default_reason"
+      }
+    ],
+    "abilities": [
+      {
+        "name": "TuanjiePlayerAbility",
+        "srcEntry": "./ets/ability/TuanjiePlayerAbility.ets",
+        "launchType": "singleton",
+        "description": "$string:EntryAbility_desc",
+        "icon": "$media:icon",
+        "label": "$string:EntryAbility_label",
+        "startWindowIcon": "$media:start_icon",
+        "startWindowBackground": "$color:start_window_background",
+        "orientation": "auto_rotation_portrait",
+        "exported": true,
+        "skills": [
+          {
+            "entities": [
+              "entity.system.home"
+            ],
+            "actions": [
+              "action.system.home"
+            ]
+          },
+          {
+            "actions": [
+              "ohos.want.action.viewData"
+            ],
+            "uris": [
+              {
+                "scheme": "file",
+                "type": "general.zip-archive",
+                "linkFeature": "FileOpen"
+              },
+              {
+                "scheme": "file",
+                "type": "net.majdata.majdataplay.adx",
+                "linkFeature": "FileOpen"
+              }
+            ]
+          }
+        ],
+        "metadata": [
+          {
+            "name": "ohos.ability.shortcuts",
+            "resource": "$profile:shortcuts_config"
+          },
+          {
+            "name": "ohos.ability.window.isMaximize",
+            "value": "true",
+          },
+          {
+            "name": "ohos.ability.window.width",
+            "value": "1080",
+          },
+          {
+            "name": "ohos.ability.window.height",
+            "value": "1920",
+          }
+        ],
+      }
+    ],
+  }
+}

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using MajdataPlay.Diagnostics;
 using MajdataPlay.Settings;
 
 #nullable enable
@@ -106,12 +107,14 @@ namespace MajdataPlay.IO
                     }
                 }
             }
-#elif UNITY_ANDROID || UNITY_IOS
+#elif UNITY_ANDROID || UNITY_IOS || UNITY_OPENHARMONY
             switch (MajEnv.SystemSettings.IO.InputDevice.ExternalButtonRing)
             {
                 case MobileExternalButtonRingOption.Keyboard:
 #if UNITY_ANDROID
                     ButtonRing = new AndroidKeyboardButtonRingDevice();
+#elif UNITY_OPENHARMONY
+                    MajDebug.LogWarning(nameof(GameDeviceManager), "OpenHarmony has no keyboard button ring; use Gamepad or None instead");
 #else
                     ButtonRing = new IOSKeyboardButtonRingDevice();
 #endif

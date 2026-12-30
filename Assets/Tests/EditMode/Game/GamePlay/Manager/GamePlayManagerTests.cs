@@ -451,7 +451,7 @@ namespace MajdataPlay.Tests.Game.GamePlay.Manager
             Assert.That(settings.SlideSkipping, Is.False);
             Assert.That(settings.SubdivideSlideJudgeGrade, Is.True);
             Assert.That(settings.ContinuousSlidePath, Is.True);
-#if UNITY_ANDROID || UNITY_IOS
+#if UNITY_ANDROID || UNITY_IOS || UNITY_OPENHARMONY
             Assert.That(settings.ButtonRingForTouch, Is.False);
 #else
             Assert.That(settings.ButtonRingForTouch, Is.True);

@@ -1,3 +1,4 @@
+#if UNITY_6000_0_OR_NEWER // GraphicsStateCollection needs Unity 6
 using System;
 using System.Threading;
 using Cysharp.Threading.Tasks;
@@ -110,3 +111,4 @@ namespace MajdataPlay.Rendering
         }
     }
 }
+#endif

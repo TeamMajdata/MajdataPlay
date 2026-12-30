@@ -433,7 +433,7 @@ namespace MajdataPlay.Rendering
         /// <returns>Whether the option is on, VSync is on and the Vulkan backend renders on a desktop platform.</returns>
         private static bool ShouldPace()
         {
-#if (UNITY_ANDROID || UNITY_IOS) && !UNITY_EDITOR
+#if (UNITY_ANDROID || UNITY_IOS || UNITY_OPENHARMONY) && !UNITY_EDITOR
             return false;
 #else
             return MajEnv.SystemSettings.Rendering.VulkanLowLatencyVSync

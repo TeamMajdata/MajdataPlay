@@ -51,11 +51,31 @@ namespace MajdataPlay.Recording
                 return;
             }
             s_isInited = true;
-            if ((PlatformInfo.IsAndroid || PlatformInfo.IsIOS) && MajEnv.SystemSettings.Common.RecordMode == RecordModeOption.OBSTrigger)
+            var isMobile = PlatformInfo.IsAndroid || PlatformInfo.IsIOS || PlatformInfo.IsOpenHarmony;
+            if (isMobile && MajEnv.SystemSettings.Common.RecordMode == RecordModeOption.OBSTrigger)
             {
                 MajDebug.LogWarning(nameof(Recorder), "OBS Trigger recording is not supported on mobile platforms.");
                 return;
             }
+            try
+            {
+                CreateRecorder();
+            }
+            catch (Exception error) when (PlatformInfo.IsOpenHarmony)
+            {
+                // The game starts without a recorder rather than not at all.
+                MajDebug.LogError(nameof(Recorder), $"Recording is unavailable: {error}");
+                s_recorder?.Dispose();
+                s_recorder = null;
+            }
+        }
+
+        /// <summary>Creates the recorder that the settings select, if any, and stops it when the application quits.</summary>
+        /// <exception cref="ArgumentNullException">The main camera lacks a component that the built-in recorder needs.</exception>
+        /// <exception cref="NotSupportedException">The audio backend cannot be recorded.</exception>
+        /// <exception cref="InvalidOperationException">The audio output is not available.</exception>
+        private static void CreateRecorder()
+        {
             switch (MajEnv.SystemSettings.Common.RecordMode)
             {
                 case RecordModeOption.OBSTrigger:

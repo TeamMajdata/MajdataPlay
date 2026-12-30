@@ -22,6 +22,9 @@ namespace MajdataPlay.Editor
 
             var generateMobileDiff = report.summary.platform == BuildTarget.Android ||
                                      report.summary.platform == BuildTarget.iOS;
+#if UNITY_OPENHARMONY // Only the Tuanjie editor defines this build target
+            generateMobileDiff |= report.summary.platform == BuildTarget.OpenHarmony;
+#endif
             ResourceManifestBuildProcessor.Generate(report.summary.platform, generateMobileDiff);
         }
 

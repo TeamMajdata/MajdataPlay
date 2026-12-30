@@ -1,3 +1,4 @@
+#if !UNITY_OPENHARMONY || UNITY_EDITOR
 #if UNITY_EDITOR_WIN || UNITY_EDITOR_LINUX || (!UNITY_EDITOR && (UNITY_ANDROID || UNITY_STANDALONE_WIN || UNITY_STANDALONE_LINUX))
 #define BASS_AAC_AVAILABLE
 #endif
@@ -89,3 +90,4 @@ namespace MajdataPlay.Utils
         }
     }
 }
+#endif

@@ -59,7 +59,7 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode.Support
 
             CaptureSingletons();
             CaptureStaticArrays();
-#if !(UNITY_ANDROID || UNITY_IOS)
+#if !(UNITY_ANDROID || UNITY_IOS || UNITY_OPENHARMONY)
             CaptureField(typeof(NoteManager), "_isUseButtonRingForTouch");
 #endif
             CaptureField(typeof(EachLineDrop), "_curvSprites");

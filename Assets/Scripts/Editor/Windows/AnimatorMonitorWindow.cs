@@ -5,6 +5,9 @@ using System.Text;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.Profiling;
+#if !UNITY_6000_3_OR_NEWER
+using EntityId = System.Int32; // Older engines identify objects by their instance ID
+#endif
 #nullable enable
 namespace MajdataPlay.Editor.Windows
 {
@@ -103,6 +106,17 @@ namespace MajdataPlay.Editor.Windows
 
             Repaint();
         }
+        /// <summary>Gets the key that identifies an animator in the monitor cache, even after its destruction.</summary>
+        /// <param name="animator">The live or destroyed animator.</param>
+        /// <returns>The entity ID, or the instance ID on engines that have no entity IDs.</returns>
+        private static EntityId GetKey(Animator animator)
+        {
+#if UNITY_6000_3_OR_NEWER
+            return animator.GetEntityId();
+#else
+            return animator.GetInstanceID();
+#endif
+        }
         private void RefreshObjectList()
         {
             if (!_autoRefreshObjects)
@@ -114,7 +128,7 @@ namespace MajdataPlay.Editor.Windows
                 var anim = _animators[i];
                 if (!anim)
                 {
-                    _cachedMinitors.Remove(anim.GetEntityId());
+                    _cachedMinitors.Remove(GetKey(anim));
                 }
             }
             _animators.Clear();
@@ -142,7 +156,7 @@ namespace MajdataPlay.Editor.Windows
                 }
                 var cache = default(AnimatorCache);
 
-                if(!_cachedMinitors.TryGetValue(animator.GetEntityId(), out cache))
+                if(!_cachedMinitors.TryGetValue(GetKey(animator), out cache))
                 {
                     if (!animator.TryGetComponent<AnimatorMonitor>(out var existingMonitor))
                     {
@@ -154,7 +168,7 @@ namespace MajdataPlay.Editor.Windows
                         GameObject = animator.gameObject,
                         Transform = animator.transform
                     };
-                    _cachedMinitors[animator.GetEntityId()] = cache;
+                    _cachedMinitors[GetKey(animator)] = cache;
                 }
 
                 var monitor = cache.Monitor;

@@ -8,6 +8,8 @@
 #define LINUX_RUNTIME
 #elif UNITY_STANDALONE_OSX && !UNITY_EDITOR
 #define OSX_RUNTIME
+#elif UNITY_OPENHARMONY && !UNITY_EDITOR
+#define OPENHARMONY_RUNTIME
 #endif
 using AOT;
 using Cysharp.Threading.Tasks;
@@ -26,6 +28,8 @@ using MajdataPlay.Platform.MacOS;
 using MajdataPlay.Platform.iOS;
 #elif UNITY_ANDROID
 using MajdataPlay.Platform.Android;
+#elif OPENHARMONY_RUNTIME
+using MajdataPlay.Rendering.OpenHarmony;
 #endif
 using System;
 using System.Collections.Concurrent;
@@ -110,8 +114,8 @@ namespace MajdataPlay
         /// <param name="cancellationToken">Cancels the work, for example when the game manager is destroyed.</param>
         /// <returns>An operation that completes once the resources are ready; failures are logged so that startup continues.</returns>
         /// <remarks>
-        /// Android and iOS extract the packaged resources on the first start and check them against the packaged manifests
-        /// on later starts. Windows, Linux and macOS restore empty chart and skin roots from the packaged streaming assets
+        /// Android, iOS and OpenHarmony extract the packaged resources on the first start and check them against the packaged
+        /// manifests on later starts. Windows, Linux and macOS restore empty chart and skin roots from the packaged streaming assets
         /// and read every other resource from them directly. The Editor skips the check.
         /// </remarks>
         /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
@@ -120,7 +124,7 @@ namespace MajdataPlay
             var budget = new FrameBudget();
             try
             {
-#if ANDROID_RUNTIME || IOS_RUNTIME
+#if ANDROID_RUNTIME || IOS_RUNTIME || OPENHARMONY_RUNTIME
                 if (!MajEnv.AssetsDirectory.Exists)
                 {
                     await MobileResourceImporter.ImportAsync(progress, budget, cancellationToken);
@@ -173,7 +177,7 @@ namespace MajdataPlay
             _timer = BuiltInTimeProvider.Stopwatch;
 #endif
             MajTimeline.TimeProvider = _builtInTimeProviders.Span[(int)_timer];
-#if UNITY_STANDALONE
+#if UNITY_STANDALONE || UNITY_OPENHARMONY
             Screen.sleepTimeout = SleepTimeout.NeverSleep;
 #endif
 
@@ -237,7 +241,7 @@ namespace MajdataPlay
             }
 
             ApplyDisplaySettings();
-#if UNITY_EDITOR || !(UNITY_ANDROID || UNITY_IOS)
+#if UNITY_EDITOR || !(UNITY_ANDROID || UNITY_IOS || UNITY_OPENHARMONY)
             QualitySettings.vSyncCount = SystemSettings.Rendering.VSync ? 1 : 0;
 #endif
             QualitySettings.maxQueuedFrames = SystemSettings.Debug.MaxQueuedFrames;
@@ -380,6 +384,8 @@ namespace MajdataPlay
             Application.targetFrameRate = fps;
 #if ANDROID_RUNTIME
             AndroidRuntime.SetFrameRate(fps);
+#elif OPENHARMONY_RUNTIME
+            RefreshRateKeeper.SetFrameRate(fps);
 #endif
         }
 
@@ -483,6 +489,9 @@ namespace MajdataPlay
 #endif
             ChangeTimerIfRequested();
             ChartImporter.OnUpdate();
+#if OPENHARMONY_RUNTIME
+            RefreshRateKeeper.OnUpdate();
+#endif
         }
 
         [Conditional("DEBUG")]
@@ -504,7 +513,7 @@ namespace MajdataPlay
         public void EnableGC()
         {
             GC.Collect();
-#if (UNITY_ANDROID || UNITY_IOS) && !UNITY_EDITOR //Android/iOS Only (GC Enable)
+#if (UNITY_ANDROID || UNITY_IOS || UNITY_OPENHARMONY) && !UNITY_EDITOR //Mobile Only (GC Enable)
             UnityEngine.Scripting.GarbageCollector.GCMode = UnityEngine.Scripting.GarbageCollector.Mode.Enabled;
             MajDebug.LogWarning("GC has been enabled");
 #endif
@@ -512,7 +521,7 @@ namespace MajdataPlay
         public void DisableGC()
         {
             GC.Collect();
-#if (UNITY_ANDROID || UNITY_IOS) && !UNITY_EDITOR //Android/iOS Only (GC Disable)
+#if (UNITY_ANDROID || UNITY_IOS || UNITY_OPENHARMONY) && !UNITY_EDITOR //Mobile Only (GC Disable)
             UnityEngine.Scripting.GarbageCollector.GCMode = UnityEngine.Scripting.GarbageCollector.Mode.Disabled;
             MajDebug.LogWarning("GC has been disabled");
 #endif
@@ -567,7 +576,7 @@ namespace MajdataPlay
             {
                 OnAppFocus(this, focus);
             }
-#if UNITY_ANDROID || UNITY_IOS
+#if UNITY_ANDROID || UNITY_IOS || UNITY_OPENHARMONY
             if (!focus)
             {
                 RequestSave(this);
@@ -577,12 +586,14 @@ namespace MajdataPlay
 
         private void OnApplicationPause(bool pause)
         {
-#if UNITY_ANDROID && !UNITY_EDITOR
+#if (UNITY_ANDROID || UNITY_OPENHARMONY) && !UNITY_EDITOR
             if (pause && Recorder.IsRecording)
             {
                 Recorder.StopRecord();
             }
-            else if (!pause)
+#endif
+#if UNITY_ANDROID && !UNITY_EDITOR
+            if (!pause)
             {
                 MajAndroidDisplayResolution.RequestRefresh();
             }
@@ -591,7 +602,7 @@ namespace MajdataPlay
             {
                 OnAppPause(this, pause);
             }
-#if UNITY_ANDROID || UNITY_IOS
+#if UNITY_ANDROID || UNITY_IOS || UNITY_OPENHARMONY
             if (pause)
             {
                 RequestSave(this);
@@ -604,6 +615,13 @@ namespace MajdataPlay
         public void IOS_OnFileOpen(string tempFilePath)
         {
             ChartImporter.AddImportTask(tempFilePath);
+        }
+#elif OPENHARMONY_RUNTIME
+        /// <summary>Receives the message of the player ability that a file was opened or a shortcut was used.</summary>
+        [Preserve]
+        public void OpenHarmony_OnImportRequested()
+        {
+            ChartImporter.OnImportRequested();
         }
 #endif
         #endregion

@@ -68,7 +68,7 @@ namespace MajdataPlay.Tests.Game.GamePlay.Base
             Assert.That(info.AutoPlay, Is.EqualTo(AutoplayModeOption.Disable));
             Assert.That(info.AllBreak || info.AllEx || info.AllTouch || info.SlideNoHead || info.SlideNoTrack, Is.False);
             Assert.That(info.NoteMask, Is.EqualTo("Disable"));
-#if UNITY_ANDROID || UNITY_IOS
+#if UNITY_ANDROID || UNITY_IOS || UNITY_OPENHARMONY
             Assert.That(info.ButtonRingForTouch, Is.True, "Mobile players use the outer touch area as buttons by default");
 #else
             Assert.That(info.ButtonRingForTouch, Is.False, "The editor is a standalone platform");

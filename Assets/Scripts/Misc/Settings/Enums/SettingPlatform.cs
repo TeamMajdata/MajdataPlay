@@ -29,11 +29,14 @@ namespace MajdataPlay.Settings
         /// <summary>iOS players.</summary>
         IOS = 1 << 4,
 
+        /// <summary>OpenHarmony players, which only the Tuanjie editor can build.</summary>
+        OpenHarmony = 1 << 5,
+
         /// <summary>The desktop platforms: Windows, Linux and macOS.</summary>
         Desktop = Windows | Linux | MacOS,
 
-        /// <summary>The mobile platforms: Android and iOS.</summary>
-        Mobile = Android | IOS,
+        /// <summary>The mobile platforms: Android, iOS and OpenHarmony.</summary>
+        Mobile = Android | IOS | OpenHarmony,
 
         /// <summary>Every platform.</summary>
         All = Desktop | Mobile

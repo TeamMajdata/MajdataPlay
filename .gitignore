@@ -117,6 +117,7 @@ out.log
 # Independent storage validation harness (not a Unity-generated project).
 !/Tools/Tests/Modules/FileSystemValidation/FileSystemValidation.csproj
 !/Tools/Tests/Modules/ChartStorageValidation/ChartStorageValidation.csproj
+!/Tools/Tests/Modules/ImportValidation/ImportValidation.csproj
 !/Tools/Tests/Modules/ResourceStorageValidation/ResourceStorageValidation.csproj
 
 # Independent libcurl HTTP handler validation harness; builds into Temp/CurlValidation.
@@ -144,6 +145,9 @@ out.log
 # Independent answer track renderer and BASS integration validation; builds into Temp/AnswerTrackValidation and Temp/AnswerTrackBassValidation.
 !/Tools/Tests/Modules/AnswerTrackValidation/AnswerTrackValidation.csproj
 !/Tools/Tests/Modules/AnswerTrackBassValidation/AnswerTrackBassValidation.csproj
+
+# Independent validation of the OpenHarmony audio backend against the real MajAudio library; builds into Temp/MajAudioValidation.
+!/Tools/Tests/Modules/MajAudioValidation/MajAudioValidation.csproj
 
 # Independent full Java API wrapper CLI and its validation harness.
 !/Tools/CSharp/AndroidJavaWrapperGenerator/AndroidJavaWrapperGenerator.csproj
@@ -174,3 +178,10 @@ out.log
 /Tools/CSharp/AndroidJavaWrapperGenerator/.work/
 /Runtime
 machine_description.json.bak
+
+# tuanjie engine
+
+Il2CppBackup
+*.hap
+*.app
+MajdataPlay_BurstDebugInformation_DoNotShip/*

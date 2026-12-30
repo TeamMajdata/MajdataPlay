@@ -38,6 +38,10 @@ using SkiaSharp;
 using System.Text;
 using MajdataPlay.Net.Curl;
 using SQLite;
+#if UNITY_OPENHARMONY && !UNITY_EDITOR
+// UnityEngine.Networking may declare a handler of the same name, depending on the engine version.
+using UnityHttpMessageHandler = MajdataPlay.Net.Handlers.UnityHttpMessageHandler;
+#endif
 
 #nullable enable
 namespace MajdataPlay
@@ -88,6 +92,8 @@ namespace MajdataPlay
         public const string ProductName = "MajdataPlay Android";
 #elif UNITY_IOS // iOS Only (User Agent)
         public const string ProductName = "MajdataPlay iOS";
+#elif UNITY_OPENHARMONY // OpenHarmony Only (User Agent)
+        public const string ProductName = "MajdataPlay OpenHarmony";
 #elif UNITY_STANDALONE_LINUX // Linux Only (User Agent)
         public const string ProductName = "MajdataPlay Linux";
 #elif UNITY_STANDALONE_OSX // macOS Only (User Agent)
@@ -115,8 +121,8 @@ namespace MajdataPlay
         /// <summary>Gets the persistent application data directory, which is always a native path.</summary>
         /// <remarks>
         /// Data which native libraries open by filename, such as the SQLite score database, lives here. On Windows, Linux
-        /// and macOS it is <see cref="RootDirectory"/>; on Android and iOS it is the application-private persistent data
-        /// directory, which stays native even when <see cref="RootDirectory"/> points at an Android SAF tree.
+        /// and macOS it is <see cref="RootDirectory"/>; on Android, iOS and OpenHarmony it is the application-private
+        /// persistent data directory, which stays native even when <see cref="RootDirectory"/> points at an Android SAF tree.
         /// </remarks>
         public static StorageDirectory PersistentDirectory { get; private set; } = null!;
         /// <summary>Gets the packaged or extracted streaming assets directory without creating it.</summary>
@@ -166,6 +172,10 @@ namespace MajdataPlay
         public static Thread MainThread { get; } = Thread.CurrentThread;
         public static Process GameProcess { get; } = Process.GetCurrentProcess();
 
+#if UNITY_OPENHARMONY && !UNITY_EDITOR
+        /// <summary>The game's HTTP transport. libcurl has no OpenHarmony library, so requests go through UnityWebRequest.</summary>
+        private static readonly UnityHttpMessageHandler s_httpClientHandler = new();
+#else
         private static readonly CurlHttpMessageHandler s_httpClientHandler = new CurlHttpMessageHandler()
         {
             AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate,
@@ -179,13 +189,14 @@ namespace MajdataPlay
             MaxCachedConnections = HttpMaxCachedConnections,
             PreferredHttpVersion = CurlHttpVersions.Http3
         };
+#endif
         /// <summary>Gets the public HTTP client used by direct file streams and external services.</summary>
         public static HttpClient SharedHttpClient { get; private set; } = CreateHttpClient(s_httpClientHandler);
 
         /// <summary>Gets the registry of independent MajdataNET sessions.</summary>
         public static OnlineSessions Online { get; private set; } = CreateOnlineSessions();
 
-        /// <summary>Creates an empty registry borrowing the game's libcurl transport.</summary>
+        /// <summary>Creates an empty registry borrowing the game's HTTP transport.</summary>
         /// <returns>A disposable set of independent endpoint sessions.</returns>
         internal static OnlineSessions CreateOnlineSessions()
         {
@@ -381,6 +392,25 @@ namespace MajdataPlay
             RootDirectory = PersistentDirectory;
             AssetsDirectory = FileSystem.Directory.Open(Path.Combine(Application.persistentDataPath, "ExtStreamingAssets"));
             CacheDirectory = FileSystem.Directory.Create(Application.temporaryCachePath);
+#elif UNITY_OPENHARMONY
+            // The player ability asks for access to the shared download directory only after its page has loaded, so a
+            // grant may take effect only at the next start. Until then, or without one, the persistent directory is used.
+            const string sharedRootPath = "/storage/Users/currentUser/Download/net.majdata.majdataplay";
+            var rootPath = sharedRootPath;
+            PersistentDirectory = FileSystem.Directory.Open(Application.persistentDataPath);
+            try
+            {
+                RootDirectory = OpenWritableDirectory(sharedRootPath);
+            }
+            catch (Exception e) when (e is UnauthorizedAccessException or IOException)
+            {
+                // The file logger starts after this step, so only Unity's logger reaches the device log.
+                UnityEngine.Debug.LogWarning($"[{nameof(MajEnv)}]The shared directory \"{sharedRootPath}\" is not writable, using \"{Application.persistentDataPath}\" instead. Allow access to the Download directory and restart the game to use it.\n{e.Message}");
+                rootPath = Application.persistentDataPath;
+                RootDirectory = PersistentDirectory;
+            }
+            AssetsDirectory = FileSystem.Directory.Open(Path.Combine(rootPath, "ExtStreamingAssets"));
+            CacheDirectory = FileSystem.Directory.Create(Application.temporaryCachePath);
 #else
             throw new NotImplementedException();
 #endif
@@ -389,6 +419,26 @@ namespace MajdataPlay
             MajDebug.LogInfo(nameof(MajEnv), $"[Path]Assets    : {AssetsDirectory.Location}");
             MajDebug.LogInfo(nameof(MajEnv), $"[Path]Cache     : {CacheDirectory.Location}");
         }
+#if UNITY_OPENHARMONY && !UNITY_EDITOR
+        /// <summary>Creates a directory when missing and proves that this process may write to it.</summary>
+        /// <param name="path">The native directory path.</param>
+        /// <returns>The writable directory.</returns>
+        /// <remarks>
+        /// An earlier run may have created the directory before the player revoked the permission, so its existence alone
+        /// does not prove access.
+        /// </remarks>
+        /// <exception cref="UnauthorizedAccessException">Creating or writing to the directory was denied.</exception>
+        /// <exception cref="IOException">Creating or writing to the directory failed.</exception>
+        private static StorageDirectory OpenWritableDirectory(string path)
+        {
+            const string probeFileName = ".write-probe";
+            var directory = FileSystem.Directory.Create(path);
+            // A probe left by an interrupted startup would make the creation fail.
+            directory.FindFile(probeFileName)?.Delete();
+            directory.CreateFile(probeFileName).Delete();
+            return directory;
+        }
+#endif
         /// <summary>Creates the writable application directories through their parent handles, leaving missing streaming assets untouched.</summary>
         /// <exception cref="UnauthorizedAccessException">Creating an application directory was denied.</exception>
         /// <exception cref="NotSupportedException">The root's backend cannot create directories.</exception>
@@ -577,7 +627,7 @@ namespace MajdataPlay
             var sourceFile = systemFile ?? userFile;
             var sourceName = systemFile is not null ? SystemSettingsFileName : UserSettingsFileName;
             SystemSettings = ReadSettings<SystemSetting>(systemDocument, serializer, sourceFile, sourceName);
-#if UNITY_ANDROID || UNITY_IOS
+#if UNITY_ANDROID || UNITY_IOS || UNITY_OPENHARMONY
             if (userFile is null && systemFile is null)
             {
                 InitializeMobilePlayArea(SystemSettings.Rendering, Screen.width, Screen.height,
@@ -819,6 +869,12 @@ namespace MajdataPlay
         }
         private static void InitNetwork()
         {
+#if UNITY_OPENHARMONY && !UNITY_EDITOR
+            if (SystemSettings.Network.Proxy.Enable)
+            {
+                MajDebug.LogWarning("Network", "Proxy settings are not supported on OpenHarmony, the system network configuration is used.");
+            }
+#else
             if(SystemSettings.Network.Proxy.Enable)
             {
                 if(!string.IsNullOrEmpty(SystemSettings.Network.Proxy.Url))
@@ -861,6 +917,7 @@ namespace MajdataPlay
                 s_httpClientHandler.UseProxy = false;
                 //_httpClientHandler.Proxy = null;
             }
+#endif
         }
         private static void InitOnlineEndpoints()
         {
@@ -962,14 +1019,25 @@ namespace MajdataPlay
         /// <summary>Loads <see cref="RuntimeConfig"/> from the runtime database, importing a legacy config.json the first time.</summary>
         /// <remarks>
         /// An unreadable stored configuration is replaced by defaults in memory and overwritten by the next save. An
-        /// imported config.json is renamed to config.json.bak, so the database stays the only source afterwards.
+        /// imported config.json is renamed to config.json.bak, so the database stays the only source afterwards. When the
+        /// native SQLite library is missing, the defaults stay in memory and the rest of the initialization continues.
         /// </remarks>
         /// <exception cref="UnauthorizedAccessException">Creating the runtime database file or reading config.json was denied.</exception>
         /// <exception cref="IOException">Creating the runtime database file or reading config.json failed.</exception>
         /// <exception cref="SQLiteException">The runtime database could not be opened, queried or written.</exception>
         private static void InitRuntimeConfig()
         {
-            var database = MajDatabase.Runtime;
+            MajDatabaseHandle database;
+            try
+            {
+                database = MajDatabase.Runtime;
+            }
+            catch (DllNotFoundException e)
+            {
+                MajDebug.LogError(nameof(MajEnv), $"The native SQLite library is missing, so the runtime config, favorites and scores cannot be stored.\nException: {e}");
+                RuntimeConfig = new();
+                return;
+            }
             // Creating the table also adds the columns of fields introduced after the table was first created.
             database.Write(static connection => connection.CreateTable<ListConfigRecord>());
             ListConfigRecord? record;
@@ -1114,7 +1182,15 @@ namespace MajdataPlay
                     break;
             }
 
-            WriteRuntimeConfig(MajDatabase.Runtime, RuntimeConfig);
+            try
+            {
+                WriteRuntimeConfig(MajDatabase.Runtime, RuntimeConfig);
+            }
+            catch (DllNotFoundException exception)
+            {
+                // InitRuntimeConfig already reported the missing library; the other save handlers must still run.
+                MajDebug.LogWarning(nameof(MajEnv), $"The runtime config was not saved: {exception.Message}");
+            }
 
             MajDebug.FlushLog();
         }
