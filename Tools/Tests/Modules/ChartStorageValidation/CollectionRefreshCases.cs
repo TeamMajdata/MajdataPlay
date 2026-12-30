@@ -29,6 +29,7 @@ namespace MajdataPlay.Tests.ChartStorageValidation
             WriteChart(path, "Delta", new ChartFixture { Hash = "other", Title = "Other" });
             var collection = SongCollection.Empty(directory, "Refresh");
             var id = collection.Id;
+            collection.PersistId();
             Require(ReferenceEquals(collection.Directory, directory), "The constructor must retain the original StorageDirectory handle.");
             Require(collection.Path == directory.Location && !collection.IsVirtual, "Path must remain compatible with the supplied local directory.");
             var previousContext = SynchronizationContext.Current;

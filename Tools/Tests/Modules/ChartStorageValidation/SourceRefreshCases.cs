@@ -80,7 +80,7 @@ namespace MajdataPlay.Tests.ChartStorageValidation
             MajEnv.CacheDirectory = FileSystem.Directory.Open(CreateFixtureDirectory(path, "Cache"));
             SongDetail.Probe = new ParseProbe();
             var beforeInitialization = SongStorage.Collections;
-            SQLite.SQLiteAsyncConnection.QueryException = new IOException("Injected initialization favorites-query failure.");
+            SQLite.SQLiteConnection.QueryException = new IOException("Injected initialization favorites-query failure.");
             try
             {
                 await ExpectExceptionAsync<IOException>(() => SongStorage.InitAsync());
@@ -90,7 +90,7 @@ namespace MajdataPlay.Tests.ChartStorageValidation
             }
             finally
             {
-                SQLite.SQLiteAsyncConnection.QueryException = null;
+                SQLite.SQLiteConnection.QueryException = null;
             }
             await SongStorage.InitAsync();
             Require(ReferenceEquals(SongStorage.Collections, beforeInitialization) && SongStorage.Collections.Length == 0
@@ -104,13 +104,14 @@ namespace MajdataPlay.Tests.ChartStorageValidation
             var marker = CreateFixtureDirectory(Path.Combine(MajEnv.CacheDirectory.Location, "Net", endpoint.Name), ".MajdataPlay");
             NativeFile.WriteAllText(Path.Combine(marker, "id"), identity.ToString());
             MajEnv.RuntimeConfig.List.SelectedDirGuid = identity;
-            MajEnv.RuntimeConfig.List.SelectedSongId = selectedHash;
+            var selectedId = Guid.NewGuid();
+            MajEnv.RuntimeConfig.List.SelectedSongId = selectedId.ToString("D");
             MajEnv.ApiEndpoints = new[] { endpoint };
             MajEnv.SystemSettings.Network.Online.Enable = true;
             Online.ChartListHandler = (source, token) => Task.FromResult<ChartFixture[]?>(new[]
             {
                 new ChartFixture { Hash = remoteHash, Title = "Remote first" },
-                new ChartFixture { Hash = selectedHash, Title = "Saved remote selection" }
+                new ChartFixture { Id = selectedId, Hash = selectedHash, Title = "Saved remote selection" }
             });
             await SongStorage.RefreshOnline();
             Require(SongStorage.TotalChartCount == 2 && SongStorage.Collections.Single(collection => collection.Name == "All").Count == 2
@@ -120,9 +121,9 @@ namespace MajdataPlay.Tests.ChartStorageValidation
                 && backend.AccessCount == initializationAccessCount && SongDetail.Probe.StartedCount == 0,
                 "A first online refresh must not enumerate the local root, parse a local chart or publish a local base collection.");
             Require(SongStorage.WorkingCollection.Id == identity && SongStorage.WorkingCollection.Current.Hash == selectedHash,
-                "The first source refresh must restore the saved collection GUID and chart hash instead of clamping to an empty-library cursor.");
+                "The first source refresh must restore the saved collection GUID and chart ID instead of clamping to an empty-library cursor.");
             SongStorage.RemoveFromMyFavorites(selectedHash);
-            SQLite.SQLiteAsyncConnection.QueryException = new IOException("Refresh must not query initialized favorites storage.");
+            SQLite.SQLiteConnection.QueryException = new IOException("Refresh must not query initialized favorites storage.");
             try
             {
                 await SongStorage.RefreshOnline();
@@ -131,14 +132,14 @@ namespace MajdataPlay.Tests.ChartStorageValidation
             }
             finally
             {
-                SQLite.SQLiteAsyncConnection.QueryException = null;
+                SQLite.SQLiteConnection.QueryException = null;
             }
             var published = SongStorage.Collections;
             await SongStorage.InitAsync();
             Require(ReferenceEquals(SongStorage.Collections, published) && SongStorage.TotalChartCount == 2 && backend.AccessCount == initializationAccessCount,
                 "Repeated initialization must not refresh or replace a published library.");
             MajEnv.ChartDirectory = FileSystem.Directory.Open(nativeChartRoot);
-            Console.WriteLine("PASS online first: non-scanning initialization, no local I/O, online-only base/favorites and saved GUID/hash selection");
+            Console.WriteLine("PASS online first: non-scanning initialization, no local I/O, online-only base/favorites and saved GUID/ID selection");
         }
 
         /// <summary>Exercises both source boundaries, cached mixed-source definitions, failed publication and mixed-source lock ordering.</summary>
@@ -151,7 +152,7 @@ namespace MajdataPlay.Tests.ChartStorageValidation
             var originalEndpoints = MajEnv.ApiEndpoints;
             var originalChartHandler = Online.ChartListHandler;
             var originalFavoritesHandler = Online.FavoritesHandler;
-            var originalQueryException = SQLite.SQLiteAsyncConnection.QueryException;
+            var originalQueryException = SQLite.SQLiteConnection.QueryException;
             var path = CreateFixtureDirectory(rootPath, "IndependentSources");
             var nativeChartRoot = CreateFixtureDirectory(path, "Charts");
             var localPath = CreateFixtureDirectory(nativeChartRoot, "Independent local");
@@ -169,7 +170,7 @@ namespace MajdataPlay.Tests.ChartStorageValidation
             var requestCount = 0;
             try
             {
-                SQLite.SQLiteAsyncConnection.QueryException = new IOException("Source refreshes must not requery favorites storage.");
+                SQLite.SQLiteConnection.QueryException = new IOException("Source refreshes must not requery favorites storage.");
                 MajEnv.SystemSettings.Network.Online.Enable = false;
                 await SongStorage.RefreshOnline();
                 FileSystem.RegisterContentProvider(backend);
@@ -201,10 +202,11 @@ namespace MajdataPlay.Tests.ChartStorageValidation
                 backend.RejectAccess = true;
                 var accessCount = backend.AccessCount;
                 SongDetail.Probe = new ParseProbe();
+                var remoteId = Guid.NewGuid();
                 Online.ChartListHandler = (source, token) =>
                 {
                     Interlocked.Increment(ref requestCount);
-                    return Task.FromResult<ChartFixture[]?>(new[] { new ChartFixture { Hash = remoteHash, Title = "Remote original" } });
+                    return Task.FromResult<ChartFixture[]?>(new[] { new ChartFixture { Id = remoteId, Hash = remoteHash, Title = "Remote original" } });
                 };
                 await SongStorage.RefreshOnline();
                 var remote = SongStorage.Collections.OfType<OnlineSongCollection>().Single(collection => collection.Type == ChartStorageType.List);
@@ -238,7 +240,7 @@ namespace MajdataPlay.Tests.ChartStorageValidation
                     "A local refresh must retain the online base and its charts without requests even after online settings are disabled.");
                 RequireSplitViews(replacementLocal, remoteSong, mixedId, remotePlaylistId);
                 Require(SongStorage.WorkingCollection.Id == mixedId && SongStorage.WorkingCollection.Current.Hash == remoteHash,
-                    "A local refresh must retain a selected online hash inside a mixed local playlist.");
+                    "A local refresh must retain a selected online chart inside a mixed local playlist.");
                 localSong = replacementLocal;
 
                 NativeFile.WriteAllText(mixedPath, "{\"Name\":\"Must not be reloaded\"}");
@@ -256,7 +258,7 @@ namespace MajdataPlay.Tests.ChartStorageValidation
                     "Online replacement must not reload modified/deleted playlist JSON or reparse/replace the retained local base.");
                 RequireSplitViews(localSong, replacementRemote, mixedId, remotePlaylistId);
                 Require(SongStorage.WorkingCollection.Id == remote.Id && ReferenceEquals(SongStorage.WorkingCollection.Current, replacementRemote),
-                    "Online replacement must restore the selected online base ID/hash to its new chart instance.");
+                    "Online replacement must restore the selected online base and chart IDs to its new chart instance.");
                 remoteSong = replacementRemote;
 
                 var previous = SongStorage.Collections;
@@ -305,7 +307,7 @@ namespace MajdataPlay.Tests.ChartStorageValidation
                 MajEnv.SystemSettings.Network.Online.Enable = false;
                 Online.ChartListHandler = originalChartHandler;
                 Online.FavoritesHandler = originalFavoritesHandler;
-                SQLite.SQLiteAsyncConnection.QueryException = originalQueryException;
+                SQLite.SQLiteConnection.QueryException = originalQueryException;
             }
         }
 
@@ -320,7 +322,7 @@ namespace MajdataPlay.Tests.ChartStorageValidation
             var originalEndpoints = MajEnv.ApiEndpoints;
             var listConfig = MajEnv.RuntimeConfig.List;
             var originalId = listConfig.SelectedDirGuid;
-            var originalHash = listConfig.SelectedSongId;
+            var originalSongId = listConfig.SelectedSongId;
             try
             {
                 var root = FileSystem.Directory.Open(CreateFixtureDirectory(rootPath, "SelectionRecovery"));
@@ -331,15 +333,15 @@ namespace MajdataPlay.Tests.ChartStorageValidation
                 var fallback = MajEnv.ChartDirectory.CreateDirectory("Fallback");
                 WriteChart(fallback.Location, "First", new ChartFixture { Hash = "fallback-song", Title = "Fallback" });
                 var savedId = Guid.NewGuid();
-                const string savedHash = "saved-song";
+                var savedSongId = Guid.NewGuid().ToString();
                 listConfig.SelectedDirGuid = savedId;
-                listConfig.SelectedSongId = savedHash;
+                listConfig.SelectedSongId = savedSongId;
 
                 await SongStorage.RefreshLocal();
-                Require(listConfig.SelectedDirGuid == savedId && listConfig.SelectedSongId == savedHash,
-                    "A local refresh must retain an unavailable collection GUID and song hash.");
+                Require(listConfig.SelectedDirGuid == savedId && listConfig.SelectedSongId == savedSongId,
+                    "A local refresh must retain an unavailable collection GUID and song ID.");
                 await SongStorage.RefreshOnline();
-                Require(listConfig.SelectedDirGuid == savedId && listConfig.SelectedSongId == savedHash,
+                Require(listConfig.SelectedDirGuid == savedId && listConfig.SelectedSongId == savedSongId,
                     "A subsequent source refresh must not replace the saved identities with the fallback cursor.");
 
                 var selected = MajEnv.ChartDirectory.CreateDirectory("Selected");
@@ -347,26 +349,27 @@ namespace MajdataPlay.Tests.ChartStorageValidation
                 var otherPath = WriteChart(selected.Location, "Other", new ChartFixture { Hash = "other-song", Title = "Other" });
                 await SongStorage.RefreshLocal();
                 Require(SongStorage.WorkingCollection.Id == savedId && SongStorage.WorkingCollection.Current.Hash == "other-song"
-                    && listConfig.SelectedDirGuid == savedId && listConfig.SelectedSongId == savedHash,
-                    "Finding the saved collection without its song must retain the saved song hash.");
+                    && listConfig.SelectedDirGuid == savedId && listConfig.SelectedSongId == savedSongId,
+                    "Finding the saved collection without its song must retain the saved song ID.");
                 await SongStorage.RefreshOnline();
-                Require(listConfig.SelectedDirGuid == savedId && listConfig.SelectedSongId == savedHash,
+                Require(listConfig.SelectedDirGuid == savedId && listConfig.SelectedSongId == savedSongId,
                     "Retaining a source whose saved song is absent must not save its temporary cursor.");
 
-                var selectedPath = WriteChart(selected.Location, "Saved", new ChartFixture { Hash = savedHash, Title = "Saved" });
+                var selectedPath = WriteChart(selected.Location, "Saved", new ChartFixture { Hash = "saved-content", Title = "Saved" });
+                DirectoryIdentity.WriteId(FileSystem.Directory.Open(selectedPath), savedSongId);
                 await SongStorage.RefreshLocal();
-                Require(SongStorage.WorkingCollection.Id == savedId && SongStorage.WorkingCollection.Current.Hash == savedHash,
-                    "A returning song must restore the original saved selection by GUID and hash.");
+                Require(SongStorage.WorkingCollection.Id == savedId && SongStorage.WorkingCollection.Current.Id == savedSongId,
+                    "A returning song must restore the original saved selection by collection and chart ID.");
 
                 FileSystem.Directory.Open(otherPath).Delete(true);
                 FileSystem.Directory.Open(selectedPath).Delete(true);
                 await SongStorage.RefreshLocal();
                 Require(SongStorage.WorkingCollection.Id == savedId && SongStorage.WorkingCollection.IsEmpty
-                    && listConfig.SelectedDirGuid == savedId && listConfig.SelectedSongId == savedHash,
-                    "An empty saved collection must not clear the remembered song hash.");
+                    && listConfig.SelectedDirGuid == savedId && listConfig.SelectedSongId == savedSongId,
+                    "An empty saved collection must not clear the remembered song ID.");
                 selected.Delete(true);
                 await SongStorage.RefreshLocal();
-                Require(listConfig.SelectedDirGuid == savedId && listConfig.SelectedSongId == savedHash,
+                Require(listConfig.SelectedDirGuid == savedId && listConfig.SelectedSongId == savedSongId,
                     "Removing a selected collection must retain both saved identities.");
             }
             finally
@@ -376,7 +379,7 @@ namespace MajdataPlay.Tests.ChartStorageValidation
                 MajEnv.SystemSettings.Network.Online.Enable = originalOnlineEnabled;
                 MajEnv.ApiEndpoints = originalEndpoints;
                 listConfig.SelectedDirGuid = originalId;
-                listConfig.SelectedSongId = originalHash;
+                listConfig.SelectedSongId = originalSongId;
             }
         }
 
@@ -396,14 +399,14 @@ namespace MajdataPlay.Tests.ChartStorageValidation
                 "Local and online playlist definitions must both rebind to the current charts while preserving their identities.");
         }
 
-        /// <summary>Selects a chart and saves the collection GUID and chart hash consumed by production refresh.</summary>
+        /// <summary>Selects a chart and saves the collection GUID and chart ID consumed by production refresh.</summary>
         /// <param name="collection">The published collection to select.</param>
-        /// <param name="hash">The selected chart identity.</param>
+        /// <param name="hash">The content hash used to locate the desired chart in the collection.</param>
         private static void SelectStorageSong(SongCollection collection, string hash)
         {
             collection.SetCursor(hash);
             MajEnv.RuntimeConfig.List.SelectedDirGuid = collection.Id;
-            MajEnv.RuntimeConfig.List.SelectedSongId = hash;
+            MajEnv.RuntimeConfig.List.SelectedSongId = collection.Current.Id;
             SongStorage.CollectionIndex = Array.IndexOf(SongStorage.Collections, collection);
         }
 

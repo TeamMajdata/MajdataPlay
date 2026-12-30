@@ -1082,6 +1082,7 @@ namespace MajdataPlay
                 {
                     await Task.WhenAll(scans).ConfigureAwait(false);
                     cancellationToken.ThrowIfCancellationRequested();
+                    progressReporter?.Report(FormatScanProgress(scanningText, 100d));
                 }
                 catch
                 {
@@ -1090,7 +1091,6 @@ namespace MajdataPlay
                                                   .SelectMany(scan => scan.Result.GetOriginSnapshot()));
                     throw;
                 }
-                progressReporter?.Report(FormatScanProgress(scanningText, 100d));
                 return scans.Select(scan => scan.Result)
                             .OrderBy(collection => collection.Name)
                             .ToList();

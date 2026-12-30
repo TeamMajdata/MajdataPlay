@@ -100,21 +100,26 @@ namespace MajdataPlay.Tests.ChartStorageValidation
         /// <param name="rootPath">The case-owned fixture root.</param>
         private static void TestCollectionIdentity(string rootPath)
         {
-            var collectionPath = Path.Combine(rootPath, "Collection");
-            NativeDirectory.CreateDirectory(collectionPath);
-            var collection = SongCollection.Empty(FileSystem.Directory.Open(collectionPath), "Collection");
-            var markerPath = Path.Combine(collectionPath, ".MajdataPlay");
-            var idPath = Path.Combine(markerPath, "id");
+            var directory = FileSystem.Directory.Open(rootPath).CreateDirectory("Collection");
+            var collection = SongCollection.Empty(directory, "Collection");
             Require(collection.Id != Guid.Empty, "A local collection must receive a nonempty ID.");
-            Require(Guid.Parse(NativeFile.ReadAllText(idPath)) == collection.Id, "The created ID file must match the collection ID.");
-            Require(FileSystem.Directory.Open(markerPath).Entry!.IsHidden, "The newly created marker directory must stay hidden.");
-            Require(SongCollection.Empty(FileSystem.Directory.Open(collectionPath), "Collection").Id == collection.Id, "Reloading must preserve the stored ID.");
+            Require(!collection.IsIdPersisted && directory.FindDirectory(".MajdataPlay") is null, "Loading must not write a marker.");
+            Require(SongCollection.Empty(directory, collection.Name).Id == collection.Id, "An unmarked location must have a stable ID.");
+            collection.PersistId();
+            var marker = directory.FindDirectory(".MajdataPlay")!;
+            var idFile = marker.FindFile("id")!;
+            Require(collection.IsIdPersisted && Guid.Parse(idFile.ReadAllText()) == collection.Id, "The created ID file must match the collection ID.");
+            Require(marker.Entry!.IsHidden, "The newly created marker directory must stay hidden.");
+            var reloaded = SongCollection.Empty(directory, collection.Name);
+            Require(reloaded.IsIdPersisted && reloaded.Id == collection.Id, "Reloading must preserve the stored ID.");
 
-            NativeFile.WriteAllText(idPath, "invalid and longer than a stored GUID................................................................");
-            var recovered = SongCollection.Empty(FileSystem.Directory.Open(collectionPath), "Collection");
+            idFile.WriteAllText("invalid and longer than a stored GUID................................................................");
+            var recovered = SongCollection.Empty(directory, collection.Name);
             Require(recovered.Id != Guid.Empty, "Malformed ID text must be replaced with a valid ID.");
-            Require(Guid.Parse(NativeFile.ReadAllText(idPath)) == recovered.Id, "Replacing malformed ID text must truncate the file.");
-            Require(SongCollection.Empty(FileSystem.Directory.Open(collectionPath), "Collection").Id == recovered.Id, "The replacement ID must survive reload.");
+            Require(!recovered.IsIdPersisted && recovered.Id == collection.Id, "Invalid ID text must fall back to the location ID.");
+            recovered.PersistId();
+            Require(Guid.Parse(idFile.ReadAllText()) == recovered.Id, "Replacing malformed ID text must truncate the file.");
+            Require(SongCollection.Empty(directory, collection.Name).Id == recovered.Id, "The replacement ID must survive reload.");
             Console.WriteLine("PASS collection: first creation, reload and malformed ID recovery");
         }
 
@@ -126,16 +131,17 @@ namespace MajdataPlay.Tests.ChartStorageValidation
             NativeDirectory.CreateDirectory(collectionPath);
             var markerPath = Path.Combine(collectionPath, ".MajdataPlay");
             NativeFile.WriteAllText(markerPath, "preserve this sibling file");
+            var collection = SongCollection.Empty(FileSystem.Directory.Open(collectionPath), "Collision");
             var rejected = false;
             try
             {
-                SongCollection.Empty(FileSystem.Directory.Open(collectionPath), "Collision");
+                collection.PersistId();
             }
             catch (IOException)
             {
                 rejected = true;
             }
-            Require(rejected, "A file occupying the marker name must reject directory creation.");
+            Require(rejected && !collection.IsIdPersisted, "A file occupying the marker name must reject directory creation.");
             Require(NativeFile.ReadAllText(markerPath) == "preserve this sibling file", "A marker collision must preserve the original file.");
             Console.WriteLine("PASS collection: marker type collision preserves the sibling file");
         }

@@ -97,11 +97,19 @@ namespace MajdataPlay.Tests.ChartStorageValidation
             return entries;
         }
 
+        /// <summary>Gets or sets the single fixture file whose contents cannot be read.</summary>
+        public string? UnreadableFile { get; set; }
+
         /// <summary>Opens fixture content through the original backend.</summary>
         /// <param name="location">The opaque file location.</param>
         /// <returns>A caller-owned readable native fixture stream.</returns>
+        /// <exception cref="IOException">The test injected a read failure for this file.</exception>
         public Stream OpenRead(string location)
         {
+            if (location == UnreadableFile)
+            {
+                throw new IOException("Injected fixture read failure.");
+            }
             return _native.OpenRead(Resolve(location));
         }
 

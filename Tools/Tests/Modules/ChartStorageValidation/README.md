@@ -2,7 +2,8 @@
 
 This package-free **.NET 9** executable links the real `SongStorage`,
 `SongCollection`, `OnlineSongCollection`, `MyFavoriteSongCollection`,
-`SongCollectionScanner`, `ChartSettingStorage`, storage handles and local
+`SongCollectionScanner`, `ChartSettingStorage`, `MajDatabase`,
+`MajDatabaseHandle`, storage handles and local
 filesystem backend. It does not build the Unity-generated root projects and
 **does not copy or substitute the production scanning/scheduling algorithms**.
 
@@ -51,8 +52,9 @@ or changed.
 
 ### Existing storage consumers
 
-- Local collection ID creation, persisted reload, malformed ID replacement and
-  truncation; `.MajdataPlay` marker-directory attributes and file collisions.
+- Stable location-based IDs before selection is saved, explicit persistence,
+  reload and replacement of malformed IDs. Checks include hidden marker
+  directories, file collisions and selection recovery after a chart folder rename.
 - Malformed chart-settings backup beside the source, including its original
   modification time; first-time save and shorter replacement writes without
   stale trailing bytes.
@@ -78,17 +80,17 @@ or changed.
 
 ### Centralized resource names and online caches
 
-- Track candidates consult `SongStorage.SupportedTrackFileNames` with ordinal,
-  case-insensitive matching. Every supported uppercase track name is accepted;
-  same-named directories and missing metadata are rejected. A temporary test-only
-  filename-table change verifies that the real scanner has no duplicate whitelist.
+- The scanner passes one entry snapshot to the fixture's `IsChartDirectory`
+  and synchronous `Load` methods. The fixture checks the production track table
+  case-insensitively and rejects same-named directories and missing metadata.
+  A temporary table change checks that the scanner delegates candidate selection.
 - Cover names are published as `bg.png` and `bg.jpg`; the shared video table keeps
   legacy `mv.*` names alongside `bg.*` and `pv.*`. Real resource selection in
   `SongDetail`/`OnlineSongDetail` is covered by the separate isolated Unity harness.
-- Offline online-list responses run the production collection-loading branch.
-  Each detail receives an existing per-song `StorageDirectory` retaining its
-  endpoint cache backend and the legacy uppercase, hyphen-separated hash name.
-  An unavailable remote list scans those same local cache directories.
+- Full catalog responses run the production collection-loading branch. Each
+  collection keeps its endpoint cache backend. Its details receive the exact
+  synchronized records, keyed by catalog ID. An unavailable remote list falls
+  back to independently seeded playable records for that endpoint.
 
 ### Scanner and root scheduler
 
@@ -102,7 +104,8 @@ or changed.
 - Pre-start and active cancellation reach the fake parser; all workers are
   observed before returning and already parsed, unpublished songs are released.
 - Eight collections scan concurrently behind one deterministic parse barrier.
-  Their combined parser concurrency cannot exceed `Environment.ProcessorCount`.
+  Their combined parser concurrency is capped at the smaller of
+  `Environment.ProcessorCount` and `SongCollectionScanner.MaxWorkerCount`.
   All charts are loaded after barrier release; disposing a scanner rejects new
   scans but permits admitted scans to finish safely.
 - The actual private
@@ -112,11 +115,11 @@ or changed.
   root folders, reversed provider enumeration, unique stable IDs, exact folder/chart
   membership, name-sorted results, the shared parse ceiling and one terminal
   100-percent progress report. Empty chart roots and cancellation are included.
-- **Collection-level** enumeration and ID-persistence failures fail the entire
+- **Collection-level** enumeration and ID-read failures fail the entire
   root scan, drain all admitted workers and release unpublished songs. They must
-  not claim a successful partial library with a missing folder. Throwing progress
-  callbacks also drain workers and release unpublished charts. This is distinct
-  from the intentionally isolated chart-child failures.
+  not claim a successful partial library with a missing folder. A rejected
+  initial progress report starts no workers. Worker callback failures are
+  isolated. A rejected final report releases every unpublished chart.
 
 ### Independent source snapshots
 
@@ -127,7 +130,7 @@ or changed.
 - A first `RefreshLocal` builds local bases/All/favorites without an online
   refresh. A fresh-process first `RefreshOnline` builds only online bases and
   shared views without a local refresh, filesystem access or local parsing. The
-  saved initial collection GUID/chart hash is restored rather than clamped away.
+  saved initial collection GUID and catalog chart ID are restored.
 - Portable favorites are loaded **during initialization**. Both source refreshes
   use committed runtime hashes, never reread the favorites DB/export, and do not
   resurrect a removed runtime favorite. Query-failure injection remains enabled
@@ -147,10 +150,10 @@ or changed.
   rebinding; an unmatched remote-only definition retains its GUID and recovers
   when its chart returns. Disabled-online removal belongs only to this path.
 - Missing collections, missing songs and empty collections retain the saved
-  collection GUID and song hash across successive source refreshes. Returning
+  collection GUID and song ID across successive source refreshes. Returning
   content restores the saved selection without relying on temporary cursors.
 - Both source paths rebind All, favorites, local and online playlists and restore
-  selection by collection identity/chart hash. Filtered-empty retained online
+  selection by collection and song identity. Filtered-empty retained online
   bases contribute their unfiltered origins to the aggregate and count.
 - Canceled scans, inaccessible roots, collection-ID errors, queued cancellation
   and deterministic failures before publication retain the exact committed
@@ -185,12 +188,13 @@ counted/rejected access without depending on host ACLs. These checks detect losi
 `IFileSystem` or deriving child paths from URI text; they are **not Android SAF
 or mobile-device integration tests**.
 
-`Stubs.cs` and `StorageStubs.cs` provide narrow settings/game-model, formatting,
-logging, UniTask, SQLite and online API boundaries. Serialization uses
-`System.Text.Json`, not production Newtonsoft.Json. Online responses are
-in-process fixture callbacks: no actual HTTP request, login or download occurs.
-The recommendation metadata name aliases the existing `ChartFixture` double;
-recommendation requests are rejected and that protocol is not validated.
+The fixture supplies settings, formatting, logging and a task adapter using
+the async builder shared with `SettingValidation`. The production database
+handle queues writes against an in-memory SQLite connection substitute.
+Serialization uses `System.Text.Json`. The catalog simulates a server without
+the changes API and uses in-process callbacks for chart lists and favorites.
+Incremental synchronization, recommendations, real HTTP requests and legacy
+SQLite migration are outside this suite.
 The narrow DanInfo doubles leave absent required JSON fields null, matching the
 production DTO, so malformed-definition isolation is not hidden by test defaults.
 The real storage scheduling, collection publication and lifetime decisions are

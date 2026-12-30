@@ -102,7 +102,7 @@ namespace MajdataPlay.Tests.ChartStorageValidation
                 SongStorage.SupportedTrackFileNames[0] = "track.validation";
                 WriteChart(path, "CentralTableOnly", new ChartFixture { Hash = "central-table", Title = "Added only to the centralized table" }, "TRACK.VALIDATION");
                 songs = await scanner.ScanAsync(backend.Root);
-                Require(songs.Length == SongStorage.SupportedTrackFileNames.Length && songs.Any(song => song.Hash == "central-table") && songs.All(song => song.Hash != "supported-0"), "The production scanner must consult the shared filename table, not a duplicate audio-extension whitelist.");
+                Require(songs.Length == SongStorage.SupportedTrackFileNames.Length && songs.Any(song => song.Hash == "central-table") && songs.All(song => song.Hash != "supported-0"), "The scanner must honor candidate selection with the changed track filename table.");
             }
             finally
             {
@@ -169,7 +169,7 @@ namespace MajdataPlay.Tests.ChartStorageValidation
         private static async Task TestScannerSharedBudget(string rootPath)
         {
             var path = CreateFixtureDirectory(rootPath, "ScannerBudget");
-            var budget = Math.Max(1, Environment.ProcessorCount);
+            var budget = Math.Clamp(Environment.ProcessorCount, 1, SongCollectionScanner.MaxWorkerCount);
             var collectionCount = 8;
             var chartsPerCollection = Math.Max(8, (budget / collectionCount) + 2);
             var backend = new OpaqueFileSystem(path);

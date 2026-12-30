@@ -21,6 +21,10 @@
     <Compile Include="../../../../Assets/Scripts/Misc/Collections/SongCollectionScanner.cs" Link="Production/SongCollectionScanner.cs" />
     <Compile Include="../../../../Assets/Scripts/Misc/Collections/OnlineSongCollection.cs" Link="Production/OnlineSongCollection.cs" />
     <Compile Include="../../../../Assets/Scripts/Misc/Collections/MyFavoriteSongCollection.cs" Link="Production/MyFavoriteSongCollection.cs" />
+    <Compile Include="../SettingValidation/UniTaskMethodBuilder.cs" Link="UniTaskMethodBuilder.cs" />
+    <Compile Include="../../../../Assets/Scripts/Misc/Base/MajDatabase.cs" Link="Production/MajDatabase.cs" />
+    <Compile Include="../../../../Assets/Scripts/Misc/Base/MajDatabaseHandle.cs" Link="Production/MajDatabaseHandle.cs" />
+    <Compile Include="../../../../Assets/Scripts/Misc/Net/OnlineChartSyncPoint.cs" Link="Production/OnlineChartSyncPoint.cs" />
     <Compile Include="../../../../Assets/Scripts/Misc/Base/SongStorage.cs" Link="Production/SongStorage.cs" />
     <Compile Include="../../../../Assets/Scripts/Misc/Base/Enums/ChartStorageType.cs" Link="Production/ChartStorageType.cs" />
     <Compile Include="../../../../Assets/Scripts/Misc/Settings/Runtime/Enums/SortType.cs" Link="Production/SortType.cs" />

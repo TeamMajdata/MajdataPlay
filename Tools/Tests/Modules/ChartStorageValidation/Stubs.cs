@@ -8,22 +8,6 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace Cysharp.Threading.Tasks
-{
-    /// <summary>Supplies the awaitable thread-switch boundary without a Unity synchronization context.</summary>
-    internal static class UniTask
-    {
-        /// <summary>Returns an already completed thread-switch task for these sequential storage cases.</summary>
-        /// <param name="cancellationToken">Cancels the no-op thread-switch boundary.</param>
-        /// <returns>A completed task.</returns>
-        public static Task SwitchToThreadPool(CancellationToken cancellationToken = default)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            return Task.CompletedTask;
-        }
-    }
-}
-
 namespace MajdataPlay
 {
     /// <summary>Supplies only the song metadata inspected by the production collection.</summary>
@@ -41,6 +25,10 @@ namespace MajdataPlay
         string Artist { get; }
         /// <summary>Gets the description used by filtering.</summary>
         string Description { get; }
+        /// <summary>Gets the optional coauthors for keyword searches.</summary>
+        ReadOnlySpan<string> CoauthorNames => [];
+        /// <summary>Gets the optional tags for keyword searches.</summary>
+        ReadOnlySpan<string> Tags => [];
         /// <summary>Gets the designers used by sorting and filtering.</summary>
         ReadOnlySpan<string> Designers { get; }
         /// <summary>Gets the difficulty labels used by sorting and filtering.</summary>
@@ -82,8 +70,6 @@ namespace MajdataPlay
         public static StorageDirectory ChartDirectory { get; set; } = null!;
         /// <summary>Gets or sets the ignored cache root.</summary>
         public static StorageDirectory CacheDirectory { get; set; } = null!;
-        /// <summary>The SQLite runtime database file name inside <see cref="RuntimeDirectory"/>, matching production.</summary>
-        internal const string RuntimeDatabaseFileName = "runtime.db";
         /// <summary>Gets the runtime data directory, kept below the case-owned cache root by this stub and created on demand like production initialization.</summary>
         public static StorageDirectory RuntimeDirectory
         {
@@ -100,25 +86,33 @@ namespace MajdataPlay
         public static TestRuntimeConfig RuntimeConfig { get; } = new TestRuntimeConfig();
         /// <summary>Gets or sets the configured offline fixture endpoints.</summary>
         public static Net.ApiEndpoint[] ApiEndpoints { get; set; } = Array.Empty<Net.ApiEndpoint>();
-        /// <summary>Gets a placeholder for the unused HTTP client boundary.</summary>
-        public static object SharedHttpClient { get; } = new object();
-        /// <summary>Gets the runtime settings tree.</summary>
-        public static TestSettings Settings { get; } = new TestSettings();
+        /// <summary>Gets the offline endpoint service.</summary>
+        public static Net.Online Online { get; } = new();
+        /// <summary>Gets the application token for the test process.</summary>
+        public static CancellationToken GlobalCT => CancellationToken.None;
+        /// <summary>Gets the fixture directory used for persistent files.</summary>
+        public static StorageDirectory PersistentDirectory => RootDirectory;
+        /// <summary>Gets the offline system settings.</summary>
+        public static TestSettings SystemSettings { get; } = new();
+        /// <summary>Gets the user settings for offset conversion.</summary>
+        public static TestSettings UserSettings { get; } = new();
         /// <summary>Defines the production frame duration required for unit conversion.</summary>
         public const float FRAME_LENGTH_SEC = 1f / 60f;
     }
 
-    /// <summary>Supplies the debug settings container used by storage.</summary>
+    /// <summary>Supplies the settings sections used by storage.</summary>
     internal sealed class TestSettings
     {
-        /// <summary>Gets the offline online-feature configuration.</summary>
+        /// <summary>Gets the network settings containing the online toggle.</summary>
+        public TestSettings Network => this;
+        /// <summary>Gets the online feature configuration.</summary>
         public TestOnlineSettings Online { get; } = new TestOnlineSettings();
-        /// <summary>Gets the debug settings.</summary>
-        public TestDebugSettings Debug { get; } = new TestDebugSettings();
+        /// <summary>Gets the judgment settings.</summary>
+        public TestJudgeSettings Judge { get; } = new TestJudgeSettings();
     }
 
     /// <summary>Supplies the offset unit configured for loaded chart settings.</summary>
-    internal sealed class TestDebugSettings
+    internal sealed class TestJudgeSettings
     {
         /// <summary>Gets the fixture's offset unit.</summary>
         public Settings.OffsetUnitOption OffsetUnit { get; } = Settings.OffsetUnitOption.Second;
@@ -173,6 +167,28 @@ namespace MajdataPlay.Diagnostics
     /// <summary>Supplies the production storage's error sink without Unity logging.</summary>
     internal static partial class MajDebug
     {
+        /// <summary>Writes a tagged storage error to the test log.</summary>
+        /// <param name="tag">The source component.</param>
+        /// <param name="message">The error detail.</param>
+        public static void LogError(string tag, object? message)
+        {
+            LogError($"[{tag}] {message}");
+        }
+
+        /// <summary>Suppresses routine storage progress while scanning fixtures.</summary>
+        /// <param name="tag">The source component.</param>
+        /// <param name="message">The progress detail.</param>
+        public static void LogInfo(string tag, object? message)
+        {
+        }
+
+        /// <summary>Suppresses database diagnostics from fixture setup.</summary>
+        /// <param name="tag">The source component.</param>
+        /// <param name="message">The diagnostic detail.</param>
+        public static void LogDebug(string tag, object? message)
+        {
+        }
+
         /// <summary>Reports malformed-data load errors to the validation output.</summary>
         /// <param name="message">The diagnostic context.</param>
         public static void LogError(object? message)
