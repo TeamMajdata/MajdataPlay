@@ -56,7 +56,8 @@ python3 -B -m unittest discover -s Tools/Tests/Modules/MacRunnerValidation -p 't
 
 The tests use a stand-in editor and synthetic HAPs to check the build flags,
 isolation from custom signing and npm settings, exit codes, stale output,
-ZIP integrity, entry metadata and mandatory ARM64 libraries. A simulated GitHub
+ZIP naming, default compression, byte-for-byte HAP preservation, entry metadata
+and mandatory ARM64 libraries. A simulated GitHub
 API covers the first prerelease, stale builds and replacement failures without
 uploading packages or changing tags. The real
 [Mac build](../../../CI/README.md#openharmony-ci) additionally needs the

@@ -5,7 +5,9 @@ from collections import Counter
 import importlib.util
 import json
 from pathlib import Path
-from zipfile import BadZipFile, ZipFile
+import shutil
+import tempfile
+from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile
 import zlib
 
 TOOLS = Path(__file__).resolve().parents[1]
@@ -59,12 +61,26 @@ def verify(hap):
             raise ValueError("HAP failed the ZIP integrity check")
 
 
+def verify_archive(path):
+    """Check the entire compressed member before reading the nested HAP as a seekable ZIP."""
+    with ZipFile(path) as archive:
+        expected = path.with_suffix(".hap").name
+        if archive.namelist() != [expected] or archive.getinfo(expected).compress_type != ZIP_DEFLATED:
+            raise ValueError(f"Expected a single deflated {expected} in the nightly ZIP")
+        with archive.open(expected) as source, tempfile.TemporaryFile() as hap:
+            shutil.copyfileobj(source, hap)
+            verify(hap)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("hap", type=Path)
+    parser.add_argument("package", type=Path, help="A local HAP or its nightly ZIP")
     args = parser.parse_args()
     try:
-        verify(args.hap)
+        if args.package.suffix == ".zip":
+            verify_archive(args.package)
+        else:
+            verify(args.package)
     except (BadZipFile, OSError, ValueError, RuntimeError, EOFError, zlib.error) as error:
         parser.exit(1, f"HAP validation failed: {error}\n")
     print(f"Verified {converter.BUNDLE_NAME} entry module and {len(LIBRARIES)} ARM64 libraries.")

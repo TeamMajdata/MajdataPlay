@@ -70,16 +70,22 @@ signature, which a phone may reject. It validates the new HAP before replacing
 the last verified HAP in place. Inspect `out/OpenHarmony/editor.log` on the Mac
 for editor errors. The project copy, caches and logs stay on the Mac.
 
-The build uploads only the verified `MajdataPlay.hap` as an unarchived Actions
-artifact for seven days. Manual builds stop there. A successful push to the
-current branch tip also updates [OpenHarmony Nightly](https://github.com/TeamMajdata/MajdataPlay/releases/tag/openharmony-nightly).
-The download name is `MajdataPlay-OpenHarmony-arm64-nightly.hap`. The release
-notes include the HAP checksum, exact source revision and licensing information.
+The Mac wraps the verified HAP in a single ZIP with default DEFLATE compression.
+Like Android, it reads `bundleVersion` from `ProjectSettings/ProjectSettings.asset`
+and appends the Mac build date and the first seven characters of the commit SHA.
+For example, `MajdataPlay-OpenHarmony-2.1.5-20261224-72f365c-nightly.arm64-v8a.zip`
+contains one identically named `.hap` at the archive root. Extract it before
+installation. Compression leaves the signed HAP unchanged.
+
+Actions retains the ZIP for seven days. Manual builds stop there. A successful
+push to the branch tip also updates [OpenHarmony Nightly](https://github.com/TeamMajdata/MajdataPlay/releases/tag/openharmony-nightly).
+The release notes include the ZIP checksum, exact source revision and licensing
+information. Link to the release page because the filename changes with each build.
 
 Only the Ubuntu publisher has `contents: write`. It downloads the artifact by
-ID, checks the package again, and serializes publication. The publisher stages
-a replacement before swapping the asset names and advances only the dedicated
-`openharmony-nightly` tag by fast-forward. Reruns of earlier commits skip
+ID, checks the single HAP inside it, and serializes publication. The publisher
+verifies the new ZIP before retiring earlier packages and advances only the
+dedicated `openharmony-nightly` tag by fast-forward. Reruns of earlier commits skip
 publication. This job never updates the main `nightly`, the latest stable
 release, or any store.
 
