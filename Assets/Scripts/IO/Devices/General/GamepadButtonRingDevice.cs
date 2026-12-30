@@ -1,4 +1,4 @@
-#if UNITY_ANDROID || UNITY_IOS || MAJDATA_IO_VALIDATION
+#if UNITY_ANDROID || UNITY_IOS || UNITY_OPENHARMONY || MAJDATA_IO_VALIDATION
 using System;
 using MajdataPlay.Diagnostics;
 using UnityEngine.InputSystem;

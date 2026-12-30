@@ -194,6 +194,37 @@ namespace MajdataPlay
         }
 
         /// <summary>
+        /// Calculates the <c>MainScreenOffset</c> that leaves a gap between the top of the main display and the bottom of the sub display.
+        /// </summary>
+        /// <param name="input">
+        /// The screen size, base reference resolution and display settings to use; its own main screen offset is ignored.
+        /// </param>
+        /// <param name="displayGap">The gap in canvas units of the unmodified reference resolution.</param>
+        /// <returns>The main display offset, in setting units, that produces <paramref name="displayGap"/>.</returns>
+        /// <remarks>
+        /// The result inverts <see cref="Calculate"/>: while the display transform is enabled, laying out with it places the
+        /// main display <paramref name="displayGap"/> below the sub display for the screen size, main scale and sub display
+        /// transform of <paramref name="input"/>.
+        /// </remarks>
+        public static float CalculateMainScreenOffset(in ScreenPosCanvasLayoutInput input, float displayGap)
+        {
+            var baseReferenceResolution = input.BaseReferenceResolution;
+            var baseScaleFactor = Mathf.Min(
+                input.ScreenWidth / baseReferenceResolution.x,
+                input.ScreenHeight / baseReferenceResolution.y);
+            var screenCenterY = (input.ScreenHeight / baseScaleFactor) / 2f;
+            var mainScale = input.MainScreenScale > 0f ? input.MainScreenScale : 1f;
+
+            var subBottom = (screenCenterY / mainScale) +
+                            SubDisplayOriginalPosY +
+                            (input.SubDisplayOffset * SubDisplayOffsetStep) -
+                            (SubDisplayHeight * Mathf.Abs(input.SubDisplayScale) / 2f);
+            var mainPosY = subBottom - (displayGap / mainScale) - (MainDisplayHeight / 2f);
+
+            return (MainDisplayZeroOffsetPosY + (screenCenterY * ((1f / mainScale) - 1f)) - mainPosY) / MainDisplayOffsetStep;
+        }
+
+        /// <summary>
         /// Converts a pivot position in layout space into the <c>RectTransform.anchoredPosition</c> of a direct child of the root canvas.
         /// </summary>
         /// <param name="pivotPosition">The pivot position in layout space.</param>

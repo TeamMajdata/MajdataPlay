@@ -1,3 +1,4 @@
+#if !UNITY_OPENHARMONY || UNITY_EDITOR
 #nullable enable
 using AOT;
 using MajdataPlay.Diagnostics;
@@ -343,3 +344,4 @@ namespace MajdataPlay.IO
         }
     }
 }
+#endif

@@ -6,6 +6,7 @@ using LitMotion;
 using MajdataPlay.Collections;
 using MajdataPlay.i18n;
 using MajdataPlay.IO;
+using MajdataPlay.Scenes.Game;
 using MajdataPlay.Scenes.Setting;
 using MajdataPlay.Settings;
 using MajdataPlay.Tests.Game.Scenes.PlayMode.Support;
@@ -235,6 +236,24 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.SettingScene
             Assert.That(Menus[0].Name, Is.EqualTo(nameof(ChartSetting)));
             Assert.That(Menus[0].Instance, Is.SameAs(ChartSettingStorage.GetSetting(song.Hash)));
             Assert.That(Menus.Length, Is.EqualTo(CategoryMenuCount + 1));
+        }
+
+        /// <summary>Checks that editing music volume changes the selected chart used by the next round.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator ChartVolumeOffset_ReachesTheSelectedChartWithNormalizationEnabled()
+        {
+            var song = SelectChart();
+            MajEnv.UserSettings.Volume.LoudnessNormalization = true;
+            MajEnv.RuntimeConfig!.Setting.SelectedMenu = nameof(ChartSetting);
+            MajEnv.RuntimeConfig.Setting.SelectedOption = nameof(ChartSetting.TrackVolumeOffset);
+            yield return StartManager();
+
+            yield return PressSensor(SensorArea.B5);
+
+            var game = new GameInfo(GameMode.Normal, new ISongDetail[] { song }, new[] { ChartLevel.Easy });
+            Assert.That(game.ChartSettings.TrackVolumeOffset, Is.EqualTo(-0.05f));
+            Assert.That(MajEnv.UserSettings.Volume.Track, Is.EqualTo(1f));
         }
 
         /// <summary>Checks that a saved song identity matching no published chart adds no chart setting menu.</summary>

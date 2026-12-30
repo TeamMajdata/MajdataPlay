@@ -176,6 +176,36 @@ namespace MajdataPlay.Tests.Game.IO
             }
         }
 
+        /// <summary>Checks that a mixed sample keeps its stereo sides apart unless mono output is forced.</summary>
+        /// <param name="isForceMono">Whether mono output is forced.</param>
+        /// <param name="left">The expected left level.</param>
+        /// <param name="right">The expected right level.</param>
+        [TestCase(false, 0.5f, -0.25f)]
+        [TestCase(true, 0.125f, 0.125f)]
+        public void Mixed_ForceMono_AveragesBothSides(bool isForceMono, float left, float right)
+        {
+            _settings.SystemSettings.Audio.ForceMono = isForceMono;
+            _settings.UserSettings.Volume.Global = 1f;
+            var samples = new short[BassTestSupport.SampleRate * 2];
+            for (var i = 0; i < samples.Length; i += 2)
+            {
+                samples[i] = 16384;
+                samples[i + 1] = -8192;
+            }
+            var file = _temporary.Directory.CreateFile("sides.wav");
+            file.WriteAllBytes(BassTestSupport.CreateWav(2, samples));
+            using var sample = BassAudioSample.Create(file.Location, _mixer, normalize: false);
+            sample.CurrentSec = 0;
+            sample.Play();
+
+            var mixed = new float[BassTestSupport.SampleRate / 2];
+            var bytes = Bass.ChannelGetData(_mixer, mixed, mixed.Length * sizeof(float));
+
+            Assert.That(bytes, Is.EqualTo(mixed.Length * sizeof(float)));
+            Assert.That(mixed[mixed.Length - 2], Is.EqualTo(left).Within(0.001f));
+            Assert.That(mixed[mixed.Length - 1], Is.EqualTo(right).Within(0.001f));
+        }
+
         /// <summary>Checks that speed changes only apply to samples created for them.</summary>
         [Test]
         public void Simple_SpeedChangeNeedsTempoSupport()
@@ -375,6 +405,41 @@ namespace MajdataPlay.Tests.Game.IO
             Assert.That(sample.Volume, Is.EqualTo(balanced).Within(1e-3));
         }
 
+        /// <summary>Checks that chart offsets scale the mixed signal on a track with a measured loudness.</summary>
+        /// <param name="normalize">Whether the backend uses loudness or peak normalization.</param>
+        [TestCase(true)]
+        [TestCase(false)]
+        public void Mixer_ChartVolumeOffsetScalesNormalizedOutput(bool normalize)
+        {
+            var volume = _settings.UserSettings.Volume;
+            volume.LoudnessNormalization = normalize;
+            volume.Track = 0.75f;
+            var chart = new ChartSetting();
+            var wav = BassTestSupport.CreateSineWave(2, 2 * BassTestSupport.SampleRate, 0.9f);
+            using var music = CreateSample("volume.wav", wav, mixed: true, normalize: true, speedChange: true);
+            var level = GetLevel(music);
+            var buffer = new float[16384];
+            music.CurrentSec = 0;
+            music.Play();
+
+            foreach (var (offset, expectedVolume) in new[] { (0f, 0.75f), (-0.25f, 0.5f), (0.5f, 1.25f), (-1f, 0f) })
+            {
+                chart.TrackVolumeOffset = offset;
+                music.SetVolume(volume.GetChartVolume(chart));
+                var bytes = Bass.ChannelGetData(_mixer, buffer, buffer.Length * sizeof(float));
+                Assert.That(bytes, Is.EqualTo(buffer.Length * sizeof(float)));
+
+                // Skip the mixer's volume ramp at the start of the block.
+                var peak = 0f;
+                for (var i = buffer.Length / 2; i < buffer.Length; i++)
+                {
+                    peak = Math.Max(peak, Math.Abs(buffer[i]));
+                }
+                var expected = level.Peak * level.Gain(normalize) * volume.Global * expectedVolume;
+                Assert.That(peak, Is.EqualTo(expected).Within(0.002f), $"offset {offset}");
+            }
+        }
+
         /// <summary>Checks that a quiet track is raised no further than its peak allows.</summary>
         /// <param name="mixed">Whether to test the mixer sample instead of the simple one.</param>
         [TestCase(false)]
@@ -450,12 +515,16 @@ namespace MajdataPlay.Tests.Game.IO
                 using var wrapped = AudioManager.TryCreatePreRollMusic(music, 0.5);
                 Assert.That(wrapped, Is.Not.Null);
                 var level = GetLevel(music);
+                var volume = _settings.UserSettings.Volume;
+                volume.Track = 1f;
+                var chart = new ChartSetting { TrackVolumeOffset = -0.2f };
 
                 foreach (var enabled in new[] { true, false })
                 {
-                    _settings.UserSettings.Volume.LoudnessNormalization = enabled;
-                    music.SetVolume(0.8f);
-                    wrapped!.SetVolume(0.8f);
+                    volume.LoudnessNormalization = enabled;
+                    var trackVolume = volume.GetChartVolume(chart);
+                    music.SetVolume(trackVolume);
+                    wrapped!.SetVolume(trackVolume);
                     Assert.That(wrapped.Volume, Is.EqualTo(0.4f * level.Gain(enabled)).Within(1e-4f), $"switch {enabled}");
                     Assert.That(wrapped.Volume, Is.EqualTo(music.Volume).Within(1e-5f), $"switch {enabled}");
                 }

@@ -88,7 +88,12 @@ namespace MajdataPlay.ResourceUpdate
             var packagedRoot = Application.streamingAssetsPath;
             var files = v2Hashes.OrderBy(pair => pair.Key, StringComparer.Ordinal).ToArray();
             progress.Report(new ProgressReport(ExtractingMessage, 0, v2Hashes.Count));
-            if (!await ExtractFilesAsync(files, packagedRoot, stagingDirectory, progress, cancellationToken))
+#if UNITY_OPENHARMONY && !UNITY_EDITOR
+            var isExtracted = await ExtractFilesOnMainThreadAsync(files, packagedRoot, stagingDirectory, progress, cancellationToken);
+#else
+            var isExtracted = await ExtractFilesAsync(files, packagedRoot, stagingDirectory, progress, cancellationToken);
+#endif
+            if (!isExtracted)
             {
                 return false;
             }
@@ -106,6 +111,39 @@ namespace MajdataPlay.ResourceUpdate
                 return false;
             }
         }
+
+#if UNITY_OPENHARMONY && !UNITY_EDITOR
+        /// <summary>Copies files one by one on the Unity main thread, which the OpenHarmony packaged reader requires.</summary>
+        /// <param name="files">The validated paths and expected hashes.</param>
+        /// <param name="packagedRoot">The packaged root captured on the Unity main thread.</param>
+        /// <param name="stagingDirectory">The native directory receiving the verified resources.</param>
+        /// <param name="progress">Receives the number of processed files.</param>
+        /// <param name="cancellationToken">Stops between files.</param>
+        /// <returns>Whether every file was successfully copied and verified.</returns>
+        /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
+        private static async ValueTask<bool> ExtractFilesOnMainThreadAsync(
+            KeyValuePair<string, string>[] files,
+            string packagedRoot,
+            StorageDirectory stagingDirectory,
+            IProgress<ProgressReport> progress,
+            CancellationToken cancellationToken)
+        {
+            using var reader = PackagedResources.OpenReader(packagedRoot);
+            var budget = new FrameBudget();
+            var isComplete = true;
+            for (var i = 0; i < files.Length; i++)
+            {
+                await budget.YieldIfExceededAsync(cancellationToken);
+                var (relativePath, hash) = files[i];
+                if (!ResourceFiles.TryCopyVerified(relativePath, stagingDirectory, hash, "Extract", reader))
+                {
+                    isComplete = false;
+                }
+                progress.Report(new ProgressReport(ExtractingMessage, i + 1, files.Length));
+            }
+            return isComplete;
+        }
+#endif
 
         /// <summary>Copies independent files with bounded workers while reporting progress on the calling context.</summary>
         /// <param name="files">The validated paths and expected hashes, snapshotted before background work starts.</param>

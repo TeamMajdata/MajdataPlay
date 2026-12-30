@@ -8,6 +8,8 @@
 #define LINUX_RUNTIME
 #elif UNITY_STANDALONE_OSX && !UNITY_EDITOR
 #define OSX_RUNTIME
+#elif UNITY_OPENHARMONY && !UNITY_EDITOR
+#define OPENHARMONY_RUNTIME
 #endif
 using AOT;
 using Cysharp.Threading.Tasks;
@@ -26,6 +28,8 @@ using MajdataPlay.Platform.MacOS;
 using MajdataPlay.Platform.iOS;
 #elif UNITY_ANDROID
 using MajdataPlay.Platform.Android;
+#elif OPENHARMONY_RUNTIME
+using MajdataPlay.Rendering.OpenHarmony;
 #endif
 using System;
 using System.Collections.Concurrent;
@@ -110,8 +114,8 @@ namespace MajdataPlay
         /// <param name="cancellationToken">Cancels the work, for example when the game manager is destroyed.</param>
         /// <returns>An operation that completes once the resources are ready; failures are logged so that startup continues.</returns>
         /// <remarks>
-        /// Android and iOS extract the packaged resources on the first start and check them against the packaged manifests
-        /// on later starts. Windows, Linux and macOS restore empty chart and skin roots from the packaged streaming assets
+        /// Android, iOS and OpenHarmony extract the packaged resources on the first start and check them against the packaged
+        /// manifests on later starts. Windows, Linux and macOS restore empty chart and skin roots from the packaged streaming assets
         /// and read every other resource from them directly. The Editor skips the check.
         /// </remarks>
         /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
@@ -120,7 +124,7 @@ namespace MajdataPlay
             var budget = new FrameBudget();
             try
             {
-#if ANDROID_RUNTIME || IOS_RUNTIME
+#if ANDROID_RUNTIME || IOS_RUNTIME || OPENHARMONY_RUNTIME
                 if (!MajEnv.AssetsDirectory.Exists)
                 {
                     await MobileResourceImporter.ImportAsync(progress, budget, cancellationToken);
@@ -173,7 +177,7 @@ namespace MajdataPlay
             _timer = BuiltInTimeProvider.Stopwatch;
 #endif
             MajTimeline.TimeProvider = _builtInTimeProviders.Span[(int)_timer];
-#if UNITY_STANDALONE
+#if UNITY_STANDALONE || UNITY_OPENHARMONY
             Screen.sleepTimeout = SleepTimeout.NeverSleep;
 #endif
 
@@ -237,18 +241,12 @@ namespace MajdataPlay
             }
 
             ApplyDisplaySettings();
-#if UNITY_EDITOR || !(UNITY_ANDROID || UNITY_IOS)
+#if UNITY_EDITOR || !(UNITY_ANDROID || UNITY_IOS || UNITY_OPENHARMONY)
             QualitySettings.vSyncCount = SystemSettings.Rendering.VSync ? 1 : 0;
 #endif
             QualitySettings.maxQueuedFrames = SystemSettings.Debug.MaxQueuedFrames;
             VulkanLowLatencyVSync.Install();
             DetectHWEncoder();
-#if (!UNITY_EDITOR && UNITY_STANDALONE_WIN)
-            if (SystemSettings.Rendering.Topmost)
-            {
-                SetWindowTopmost();
-            }
-#endif
             IODetector.Init();
             InputManager.Init(Majdata<DummyTouchPanelRenderer>.Instance!.InstanceID2SensorIndexMappingTable);
             OutputManager.Init();
@@ -271,7 +269,15 @@ namespace MajdataPlay
                 return;
             }
 #endif
-            await UniTask.Delay(1000);
+            await UniTask.Delay(1000, cancellationToken: destroyCancellationToken);
+#if WINDOWS_RUNTIME
+            // Unity applies the screen request at the end of the frame and may clear WS_EX_TOPMOST.
+            // Use the existing startup delay to let the mode change finish before raising the window.
+            if (SystemSettings.Rendering.Topmost)
+            {
+                SetWindowTopmost();
+            }
+#endif
             if (MajEnv.Mode == RunningMode.Test)
             {
                 EnterTestMode();
@@ -310,23 +316,26 @@ namespace MajdataPlay
             MajEnv.HWEncoder = encoder;
         }
 #if (!UNITY_EDITOR && UNITY_STANDALONE_WIN)
-        void SetWindowTopmost()
+        /// <summary>Raises the visible Player windows after Unity has applied the startup display mode.</summary>
+        private void SetWindowTopmost()
         {
-
+            _windowHandles.Clear();
             Win32API.EnumWindows(EnumWindowsCallback, Process.GetCurrentProcess().Id);
             MajDebug.LogDebug($"Found window count: {_windowHandles.Count}");
             foreach (var handle in _windowHandles)
             {
                 Win32API.SetWindowPos(handle, Win32API.HWND_TOPMOST, 0, 0, 0, 0, Win32API.SWP_NOMOVE | Win32API.SWP_NOSIZE);
             }
-
         }
 #endif
 #if UNITY_STANDALONE_WIN
+        /// <summary>Collects each visible window belonging to the Player process.</summary>
+        /// <param name="hWnd">Window being enumerated.</param>
+        /// <param name="lParam">Process ID of the Player.</param>
+        /// <returns>True to continue enumerating windows.</returns>
         [MonoPInvokeCallback(typeof(Win32API.EnumWindowsProc))]
         private static bool EnumWindowsCallback(IntPtr hWnd, int lParam)
         {
-            _windowHandles.Clear();
             Win32API.GetWindowThreadProcessId(hWnd, out int processId);
 
             if (processId == lParam && Win32API.IsWindowVisible(hWnd))
@@ -375,6 +384,8 @@ namespace MajdataPlay
             Application.targetFrameRate = fps;
 #if ANDROID_RUNTIME
             AndroidRuntime.SetFrameRate(fps);
+#elif OPENHARMONY_RUNTIME
+            RefreshRateKeeper.SetFrameRate(fps);
 #endif
         }
 
@@ -408,6 +419,20 @@ namespace MajdataPlay
 #endif
         }
 
+        /// <summary>Gets the window mode to use for both automatic and explicit desktop resolutions.</summary>
+        /// <param name="fullScreen">Whether the player should run in fullscreen.</param>
+        /// <param name="exclusive">Whether exclusive mode is requested and supported on this platform.</param>
+        /// <returns>The mode to pass to the screen API.</returns>
+        internal static FullScreenMode GetDesktopWindowMode(bool fullScreen, bool exclusive)
+        {
+            if (!fullScreen)
+            {
+                return FullScreenMode.Windowed;
+            }
+            return exclusive ? FullScreenMode.ExclusiveFullScreen : FullScreenMode.FullScreenWindow;
+        }
+
+        /// <summary>Applies the stored desktop resolution and window mode on player startup.</summary>
         private void ApplyScreenConfig()
         {
             // Editor 的输出尺寸由 Game View / Device Simulator 决定，不能套用桌面保存的分辨率。
@@ -417,21 +442,12 @@ namespace MajdataPlay
             if (MajEnv.Mode != RunningMode.View)
             {
                 var fullScreen = SystemSettings.Rendering.FullScreen;
-                var exclusiveFullScreen = SystemSettings.Rendering.ExclusiveFullScreen;
 #if UNITY_STANDALONE_OSX
-                Screen.fullScreen = fullScreen;
-                Screen.fullScreenMode = fullScreen
-                    ? FullScreenMode.FullScreenWindow
-                    : FullScreenMode.Windowed;
+                var mode = GetDesktopWindowMode(fullScreen, false);
 #else
-                Screen.fullScreen = fullScreen;
-                Screen.fullScreenMode = (fullScreen, exclusiveFullScreen) switch
-                {
-                    (false, _) => FullScreenMode.Windowed,
-                    (true, true) => FullScreenMode.ExclusiveFullScreen,
-                    _ => FullScreenMode.FullScreenWindow
-                };
+                var mode = GetDesktopWindowMode(fullScreen, SystemSettings.Rendering.ExclusiveFullScreen);
 #endif
+                Screen.fullScreenMode = mode;
 
                 var resolution = SystemSettings.Rendering.Resolution.ToLower();
 #if UNITY_STANDALONE_OSX
@@ -451,7 +467,7 @@ namespace MajdataPlay
                     {
                         return;
                     }
-                    Screen.SetResolution(width, height, fullScreen);
+                    Screen.SetResolution(width, height, mode);
                 }
             }
 #endif
@@ -473,6 +489,9 @@ namespace MajdataPlay
 #endif
             ChangeTimerIfRequested();
             ChartImporter.OnUpdate();
+#if OPENHARMONY_RUNTIME
+            RefreshRateKeeper.OnUpdate();
+#endif
         }
 
         [Conditional("DEBUG")]
@@ -494,7 +513,7 @@ namespace MajdataPlay
         public void EnableGC()
         {
             GC.Collect();
-#if (UNITY_ANDROID || UNITY_IOS) && !UNITY_EDITOR //Android/iOS Only (GC Enable)
+#if (UNITY_ANDROID || UNITY_IOS || UNITY_OPENHARMONY) && !UNITY_EDITOR //Mobile Only (GC Enable)
             UnityEngine.Scripting.GarbageCollector.GCMode = UnityEngine.Scripting.GarbageCollector.Mode.Enabled;
             MajDebug.LogWarning("GC has been enabled");
 #endif
@@ -502,7 +521,7 @@ namespace MajdataPlay
         public void DisableGC()
         {
             GC.Collect();
-#if (UNITY_ANDROID || UNITY_IOS) && !UNITY_EDITOR //Android/iOS Only (GC Disable)
+#if (UNITY_ANDROID || UNITY_IOS || UNITY_OPENHARMONY) && !UNITY_EDITOR //Mobile Only (GC Disable)
             UnityEngine.Scripting.GarbageCollector.GCMode = UnityEngine.Scripting.GarbageCollector.Mode.Disabled;
             MajDebug.LogWarning("GC has been disabled");
 #endif
@@ -557,7 +576,7 @@ namespace MajdataPlay
             {
                 OnAppFocus(this, focus);
             }
-#if UNITY_ANDROID || UNITY_IOS
+#if UNITY_ANDROID || UNITY_IOS || UNITY_OPENHARMONY
             if (!focus)
             {
                 RequestSave(this);
@@ -567,12 +586,14 @@ namespace MajdataPlay
 
         private void OnApplicationPause(bool pause)
         {
-#if UNITY_ANDROID && !UNITY_EDITOR
+#if (UNITY_ANDROID || UNITY_OPENHARMONY) && !UNITY_EDITOR
             if (pause && Recorder.IsRecording)
             {
                 Recorder.StopRecord();
             }
-            else if (!pause)
+#endif
+#if UNITY_ANDROID && !UNITY_EDITOR
+            if (!pause)
             {
                 MajAndroidDisplayResolution.RequestRefresh();
             }
@@ -581,7 +602,7 @@ namespace MajdataPlay
             {
                 OnAppPause(this, pause);
             }
-#if UNITY_ANDROID || UNITY_IOS
+#if UNITY_ANDROID || UNITY_IOS || UNITY_OPENHARMONY
             if (pause)
             {
                 RequestSave(this);
@@ -594,6 +615,13 @@ namespace MajdataPlay
         public void IOS_OnFileOpen(string tempFilePath)
         {
             ChartImporter.AddImportTask(tempFilePath);
+        }
+#elif OPENHARMONY_RUNTIME
+        /// <summary>Receives the message of the player ability that a file was opened or a shortcut was used.</summary>
+        [Preserve]
+        public void OpenHarmony_OnImportRequested()
+        {
+            ChartImporter.OnImportRequested();
         }
 #endif
         #endregion

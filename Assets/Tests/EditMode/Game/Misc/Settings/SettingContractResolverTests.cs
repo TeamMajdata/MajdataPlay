@@ -84,6 +84,7 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
         [TestCase(SettingPlatform.MacOS, false, true, false)]
         [TestCase(SettingPlatform.Android, true, false, false)]
         [TestCase(SettingPlatform.IOS, true, false, true)]
+        [TestCase(SettingPlatform.OpenHarmony, true, false, false)]
         [TestCase(SettingPlatform.None, false, false, false)]
         public void Serialize_ExcludesMatchingMembers(SettingPlatform platform, bool desktopIgnored, bool mobileIgnored, bool iosIgnored)
         {
@@ -108,6 +109,7 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
         [TestCase(SettingPlatform.MacOS, false, true, false)]
         [TestCase(SettingPlatform.Android, true, false, false)]
         [TestCase(SettingPlatform.IOS, true, false, true)]
+        [TestCase(SettingPlatform.OpenHarmony, true, false, false)]
         [TestCase(SettingPlatform.None, false, false, false)]
         public void Deserialize_LeavesMatchingMembersAtDefaults(SettingPlatform platform, bool desktopIgnored, bool mobileIgnored, bool iosIgnored)
         {
@@ -132,6 +134,7 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
         [TestCase(SettingPlatform.MacOS, true)]
         [TestCase(SettingPlatform.Android, true)]
         [TestCase(SettingPlatform.IOS, true)]
+        [TestCase(SettingPlatform.OpenHarmony, true)]
         [TestCase(SettingPlatform.None, false)]
         public void Json_RespectsExclusionMasksAndRenamedMembers(SettingPlatform platform, bool ignored)
         {
@@ -210,6 +213,7 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
         [TestCase(SettingPlatform.MacOS, false)]
         [TestCase(SettingPlatform.Android, false)]
         [TestCase(SettingPlatform.IOS, true)]
+        [TestCase(SettingPlatform.OpenHarmony, false)]
         public void Json_ProductionOptionsPreservePlatformBehavior(SettingPlatform platform, bool ignored)
         {
             var serializer = CreateSerializer(platform);
@@ -268,11 +272,12 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
         }
 
         /// <summary>Ensures non-Android builds retain the existing software and hardware preference.</summary>
-        /// <param name="platform">A supported desktop platform or iOS.</param>
+        /// <param name="platform">A supported desktop platform, iOS or OpenHarmony.</param>
         [TestCase(SettingPlatform.Windows)]
         [TestCase(SettingPlatform.MacOS)]
         [TestCase(SettingPlatform.Linux)]
         [TestCase(SettingPlatform.IOS)]
+        [TestCase(SettingPlatform.OpenHarmony)]
         public void NonAndroidRecording_PreservesEncoderChoice(SettingPlatform platform)
         {
             var serializer = CreateSerializer(platform);

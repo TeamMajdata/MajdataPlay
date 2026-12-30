@@ -90,17 +90,39 @@ namespace MajdataPlay.Tests.Game.IO
         }
 
 #if UNITY_EDITOR_WIN || UNITY_EDITOR_LINUX
-        /// <summary>Exercises BASS_AAC on editor hosts that ship the same decoder as Android.</summary>
+        /// <summary>Checks that the registered BASS_AAC decoder precedes the system codecs on Windows and Linux editors.</summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]
         public IEnumerator RegisteredAacPlugin_DecodesMemoryAndHttpWithoutClaimingWav()
         {
 #if UNITY_EDITOR_WIN
-            var library = $"{UnityEngine.Application.dataPath}/Plugins/Un4seen.Bass/Windows/x64/bass_aac.dll";
+            var library = AudioManager.GetWindowsAacPluginPath();
 #else
             var library = $"{UnityEngine.Application.dataPath}/Plugins/Un4seen.Bass/Linux/x64/libbass_aac.so";
 #endif
             return CheckDecoderPlugin(library, CreateAacSilence(), ChannelType.AAC);
+        }
+
+        /// <summary>Checks that AAC still decodes without a registered plugin when the bundled library cannot be loaded.</summary>
+        [Test]
+        public void MissingAacPlugin_FallsBackToDefaultDecoders()
+        {
+            var plugin = AudioManager.RegisterDecoderPlugin($"{UnityEngine.Application.dataPath}/missing_bass_aac.dll");
+            Assert.That(plugin, Is.Zero);
+
+            var aac = CreateAacSilence();
+            var stream = BassHelper.CreateStream(aac, 0, aac.Length, BassFlags.Decode);
+            try
+            {
+                Assert.That(stream, Is.Not.Zero);
+                Assert.That(Bass.ChannelGetInfo(stream).Plugin, Is.Zero);
+                var buffer = new byte[512];
+                Assert.That(Bass.ChannelGetData(stream, buffer, buffer.Length), Is.GreaterThan(0));
+            }
+            finally
+            {
+                Bass.StreamFree(stream);
+            }
         }
 #elif UNITY_EDITOR_OSX
         /// <summary>Checks that registering the Apple Opus decoder leaves AAC decoding to CoreAudio.</summary>

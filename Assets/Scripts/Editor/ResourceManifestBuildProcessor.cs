@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+using MajdataPlay.ResourceUpdate;
 using Newtonsoft.Json;
 using UnityEditor;
 using UnityEditor.Build;
@@ -179,26 +180,12 @@ namespace MajdataPlay.Editor
             return hashes;
         }
 
+        /// <summary>Validates previous manifest entries using the same path rules as the player.</summary>
+        /// <param name="path">The path from the previous manifest.</param>
+        /// <returns>The normalized relative path or null for an invalid entry.</returns>
         private static string? NormalizeRelativePath(string? path)
         {
-            if (path == null)
-            {
-                return null;
-            }
-
-            var normalized = path.Trim().Replace('\\', '/');
-            if (normalized.Length == 0 || Path.IsPathRooted(normalized))
-            {
-                return null;
-            }
-
-            var segments = normalized.Split('/');
-            if (segments.Any(segment => segment.Length == 0 || segment == "." || segment == ".."))
-            {
-                return null;
-            }
-
-            return normalized;
+            return ResourceManifestLoader.NormalizeRelativePath(path);
         }
 
         private static bool IsSha256(string? value)

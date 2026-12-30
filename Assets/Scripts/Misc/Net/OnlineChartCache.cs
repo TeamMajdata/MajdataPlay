@@ -86,6 +86,11 @@ namespace MajdataPlay.Net
         private const string LegacyChartIndexName = "IX_OnlineChartCache_ChartId_Endpoint";
         /// <summary>The column that marked a chart the server deleted while the row was kept.</summary>
         private const string LegacyDeletionMarkColumnName = "IsDeletedOnServer";
+        /// <summary>
+        /// The version of the cached chart metadata, raised when a new field has to be read for charts that did not
+        /// change. Version 1 added the coauthor names.
+        /// </summary>
+        private const int MetadataVersion = 1;
         /// <summary>Every resource kind, in declaration order.</summary>
         private static readonly OnlineChartResourceKind[] s_kinds = (OnlineChartResourceKind[])Enum.GetValues(typeof(OnlineChartResourceKind));
 
@@ -225,7 +230,8 @@ namespace MajdataPlay.Net
         /// <param name="api">The endpoint.</param>
         /// <returns>
         /// The sync point recorded by the last <see cref="SyncAsync"/> or <see cref="ApplyChangesAsync"/> that was given a
-        /// changes range; null when none is recorded, the cache is not persistent or the database could not be read.
+        /// changes range; null when none is recorded, the list was last read in full by a version that cached less
+        /// metadata, the cache is not persistent or the database could not be read.
         /// </returns>
         /// <remarks>Run this off the main thread; a database failure is logged.</remarks>
         public OnlineChartSyncPoint? GetSyncPoint(ApiEndpoint api)
@@ -239,8 +245,9 @@ namespace MajdataPlay.Net
             {
                 EnsureTable();
                 var row = MajDatabase.Runtime.Read(connection => connection.Find<ChangeQueryRow>(server));
-                if (row is null)
+                if (row is null || row.MetadataVersion < MetadataVersion)
                 {
+                    // A changes-only refresh would never request the missing metadata of unchanged charts.
                     return null;
                 }
                 return new OnlineChartSyncPoint(new DateTime(row.LastQueryToTicks, DateTimeKind.Utc), new DateTime(row.LastFullSyncTicks, DateTimeKind.Utc));
@@ -342,6 +349,7 @@ namespace MajdataPlay.Net
                                 Server = server,
                                 LastQueryToTicks = ToUtcTicks(to),
                                 LastFullSyncTicks = DateTime.UtcNow.Ticks,
+                                MetadataVersion = MetadataVersion,
                                 UpdatedAtTicks = DateTime.UtcNow.Ticks
                             });
                         }
@@ -437,12 +445,13 @@ namespace MajdataPlay.Net
                         ApplyRows(connection, server, changes.Changes, infos, update, token);
                     }
                     token.ThrowIfCancellationRequested();
-                    var lastFullSyncTicks = connection.Find<ChangeQueryRow>(server)?.LastFullSyncTicks ?? 0;
+                    var previous = connection.Find<ChangeQueryRow>(server);
                     connection.InsertOrReplace(new ChangeQueryRow
                     {
                         Server = server,
                         LastQueryToTicks = changes.To.UtcDateTime.Ticks,
-                        LastFullSyncTicks = lastFullSyncTicks,
+                        LastFullSyncTicks = previous?.LastFullSyncTicks ?? 0,
+                        MetadataVersion = previous?.MetadataVersion ?? MetadataVersion,
                         UpdatedAtTicks = DateTime.UtcNow.Ticks
                     });
                     _listVersions[server] = update.Version;
@@ -997,15 +1006,40 @@ namespace MajdataPlay.Net
             return infos.TryGetValue(chartId, out var info) ? info : null;
         }
 
+        /// <summary>Copies the coauthor names recorded in a row to metadata that lacks them.</summary>
+        /// <param name="row">The row, new or read from the table.</param>
+        /// <param name="chart">The metadata receiving the names.</param>
+        /// <returns>True when names were copied; false when the metadata already has names or none are recorded.</returns>
+        private static bool TryRestoreCoauthorNames(OnlineChartRow row, MajnetSongDetail chart)
+        {
+            if (chart.CoauthorNames.Length != 0 || string.IsNullOrEmpty(row.Detail))
+            {
+                return false;
+            }
+            if (!Serializer.Json.TryDeserialize<MajnetSongDetail>(row.Detail, out var recorded, out _) || recorded is null)
+            {
+                return false;
+            }
+            chart.CoauthorNames = recorded.CoauthorNames;
+            return chart.CoauthorNames.Length != 0;
+        }
+
         /// <summary>Updates a row with a chart's metadata and, when known, the info's digests.</summary>
         /// <param name="row">The row, new or read from the table.</param>
-        /// <param name="chart">The chart metadata of the chart list.</param>
+        /// <param name="chart">
+        /// The chart metadata of the chart list. Without info it receives the coauthor names recorded in the row, because
+        /// neither the list nor the recommendations report them.
+        /// </param>
         /// <param name="info">The info of the chart, or null when it is not known.</param>
         /// <returns>True when the row changed and has to be written; otherwise false.</returns>
         private static bool Apply(OnlineChartRow row, MajnetSongDetail chart, ChartInfo? info)
         {
             var isChanged = false;
             var detail = Serializer.Json.Serialize(chart);
+            if (info is null && row.Detail != detail && TryRestoreCoauthorNames(row, chart))
+            {
+                detail = Serializer.Json.Serialize(chart);
+            }
             if (row.Detail != detail)
             {
                 row.Detail = detail;
@@ -1320,6 +1354,8 @@ namespace MajdataPlay.Net
             public long LastQueryToTicks { get; set; }
             /// <summary>Gets or sets when the whole chart list was last read, in UTC ticks of the local clock.</summary>
             public long LastFullSyncTicks { get; set; }
+            /// <summary>Gets or sets the metadata version of the last full read; zero for rows of versions before it was recorded.</summary>
+            public int MetadataVersion { get; set; }
             /// <summary>Gets or sets when the row was last written, in UTC ticks of the local clock.</summary>
             public long UpdatedAtTicks { get; set; }
         }

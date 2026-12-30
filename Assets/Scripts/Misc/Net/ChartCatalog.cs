@@ -105,12 +105,43 @@ namespace MajdataPlay.Net
                 Description = chart.Description,
                 Designer = chart.Designer,
                 Uploader = chart.Uploader,
+                CoauthorNames = GetCoauthorNames(chart),
                 Timestamp = chart.Timestamp.UtcDateTime,
                 Hash = chart.Hash,
                 Levels = chart.Levels,
                 Tags = chart.Tags,
                 PublicTags = chart.PublicTags
             };
+        }
+
+        /// <summary>Lists the names a chart's coauthors can be searched by.</summary>
+        /// <param name="chart">The SDK chart, whose credits only the summary and info APIs report.</param>
+        /// <returns>The distinct usernames and nicknames in credit order; empty when no credits are reported.</returns>
+        public static string[] GetCoauthorNames(Chart chart)
+        {
+            var coauthors = chart.Coauthors;
+            if (coauthors is null || coauthors.Length == 0)
+            {
+                return Array.Empty<string>();
+            }
+            var names = new List<string>(coauthors.Length * 2);
+            foreach (var coauthor in coauthors)
+            {
+                AddName(names, coauthor.Username);
+                AddName(names, coauthor.Nickname);
+            }
+            return names.ToArray();
+        }
+
+        /// <summary>Adds a name unless it is blank or already listed.</summary>
+        /// <param name="names">The names collected so far.</param>
+        /// <param name="name">The name to add.</param>
+        private static void AddName(List<string> names, string? name)
+        {
+            if (!string.IsNullOrWhiteSpace(name) && !names.Contains(name))
+            {
+                names.Add(name);
+            }
         }
 
         /// <summary>Converts a synchronization timestamp without treating an unspecified time as local.</summary>

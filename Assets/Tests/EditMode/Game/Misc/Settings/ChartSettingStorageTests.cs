@@ -227,7 +227,10 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
             {
                 await ChartSettingStorage.InitAsync();
                 await UniTask.SwitchToMainThread();
-                ChartSettingStorage.GetSetting("saved").AudioOffset = 2f;
+                var chart = ChartSettingStorage.GetSetting("saved");
+                chart.AudioOffset = 2f;
+                chart.TrackVolumeOffset = -0.25f;
+                Assert.That(ChartSettingStorage.FindSetting("preview-only"), Is.Null);
 
                 Save();
 
@@ -236,6 +239,7 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
                 var stored = Serializer.Json.Deserialize<ChartSetting[]>(file!.ReadAllText())!;
                 Assert.That(stored.Single().Hash, Is.EqualTo("saved"));
                 Assert.That(stored.Single().AudioOffset, Is.EqualTo(2f));
+                Assert.That(stored.Single().TrackVolumeOffset, Is.EqualTo(-0.25f));
 
                 Save();
                 Assert.That(Serializer.Json.Deserialize<ChartSetting[]>(file.ReadAllText())!, Has.Length.EqualTo(1));

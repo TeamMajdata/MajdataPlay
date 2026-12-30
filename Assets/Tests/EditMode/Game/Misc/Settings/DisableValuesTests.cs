@@ -92,6 +92,12 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
             [DisableValues("Missing")]
             public PlatformBackend Unknown { get; set; }
 
+            /// <summary>An option of the production audio backend, holding a BASS backend.</summary>
+            public SoundBackendOption AudioBackend { get; set; } = SoundBackendOption.BassSimple;
+
+            /// <summary>An option of the production record mode, holding the built-in recorder.</summary>
+            public RecordModeOption RecordMode { get; set; } = RecordModeOption.FFmpeg;
+
             /// <summary>A text option, which ignores the attribute.</summary>
             [DisableValues("x")]
             public string Text { get; set; } = "x";
@@ -169,6 +175,7 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
         [TestCase(SettingPlatform.Linux, new[] { PlatformBackend.Portable, PlatformBackend.DesktopOnly })]
         [TestCase(SettingPlatform.Android, new[] { PlatformBackend.Portable })]
         [TestCase(SettingPlatform.IOS, new[] { PlatformBackend.Portable })]
+        [TestCase(SettingPlatform.OpenHarmony, new[] { PlatformBackend.Portable })]
         public void EnumEnumerator_SkipsDisabledConstants(SettingPlatform platform, PlatformBackend[] expected)
         {
             SettingDisabledValues.CurrentPlatform = platform;
@@ -181,6 +188,73 @@ namespace MajdataPlay.Tests.Game.Misc.Settings
                 Assert.That(values[i], Is.EqualTo(expected[i]), platform.ToString());
             }
             Assert.That(values[expected.Length], Is.EqualTo(expected[0]), "wraps around");
+        }
+
+        /// <summary>Checks that OpenHarmony offers Unity and its own engine, and replaces a stored BASS backend.</summary>
+        [Test]
+        public void SoundBackend_OffersUnityAndOHAudioOnOpenHarmony()
+        {
+            SettingDisabledValues.CurrentPlatform = SettingPlatform.OpenHarmony;
+            var probe = new DisableProbe();
+
+            var enumerator = Create<DefaultEnumEnumerator>(probe, nameof(DisableProbe.AudioBackend));
+
+            Assert.That(probe.AudioBackend, Is.EqualTo(SoundBackendOption.Unity));
+            var values = Cycle(enumerator, 3);
+            Assert.That(values, Is.EqualTo(new object[] { SoundBackendOption.Unity, SoundBackendOption.OHAudio, SoundBackendOption.Unity }));
+        }
+
+        /// <summary>Checks that the engine of OpenHarmony does not appear on any other platform, which keep all their backends.</summary>
+        /// <param name="platform">The simulated platform.</param>
+        [TestCase(SettingPlatform.Windows)]
+        [TestCase(SettingPlatform.Linux)]
+        [TestCase(SettingPlatform.MacOS)]
+        [TestCase(SettingPlatform.Android)]
+        [TestCase(SettingPlatform.IOS)]
+        public void SoundBackend_HidesOHAudioOnOtherPlatforms(SettingPlatform platform)
+        {
+            SettingDisabledValues.CurrentPlatform = platform;
+            var probe = new DisableProbe();
+            var enumerator = Create<DefaultEnumEnumerator>(probe, nameof(DisableProbe.AudioBackend));
+
+            Assert.That(probe.AudioBackend, Is.EqualTo(SoundBackendOption.BassSimple), "A supported stored backend is kept.");
+            var values = Cycle(enumerator, 5);
+            Assert.That(values, Has.None.EqualTo(SoundBackendOption.OHAudio));
+            Assert.That(values[4], Is.EqualTo(values[0]), "Exactly the four other backends are offered.");
+            Assert.That(values[1], Is.Not.EqualTo(values[0]));
+        }
+
+        /// <summary>Checks the numbers of the audio backends, which a settings file may store.</summary>
+        /// <param name="backend">The backend.</param>
+        /// <param name="number">Its number.</param>
+        [TestCase(SoundBackendOption.Unity, 0)]
+        [TestCase(SoundBackendOption.Wasapi, 1)]
+        [TestCase(SoundBackendOption.Asio, 2)]
+        [TestCase(SoundBackendOption.BassSimple, 3)]
+        [TestCase(SoundBackendOption.OHAudio, 4)]
+        public void SoundBackend_KeepsStoredNumbers(SoundBackendOption backend, int number)
+        {
+            Assert.That((int)backend, Is.EqualTo(number));
+        }
+
+        /// <summary>Checks that mobile platforms offer the built-in recorder but not OBS, and replace a stored OBS mode.</summary>
+        /// <param name="platform">The simulated platform.</param>
+        [TestCase(SettingPlatform.Android)]
+        [TestCase(SettingPlatform.IOS)]
+        [TestCase(SettingPlatform.OpenHarmony)]
+        public void RecordMode_OffersOnlyTheBuiltInRecorderOnMobilePlatforms(SettingPlatform platform)
+        {
+            SettingDisabledValues.CurrentPlatform = platform;
+            var probe = new DisableProbe();
+
+            var enumerator = Create<DefaultEnumEnumerator>(probe, nameof(DisableProbe.RecordMode));
+
+            Assert.That(Cycle(enumerator, 2), Is.EqualTo(new object[] { RecordModeOption.FFmpeg, RecordModeOption.Disable }));
+
+            probe = new DisableProbe { RecordMode = RecordModeOption.OBSTrigger };
+            Create<DefaultEnumEnumerator>(probe, nameof(DisableProbe.RecordMode));
+
+            Assert.That(probe.RecordMode, Is.EqualTo(RecordModeOption.Disable));
         }
 
         /// <summary>Checks that an option-level rule adds to the constant rules and that a stored disabled value is replaced.</summary>

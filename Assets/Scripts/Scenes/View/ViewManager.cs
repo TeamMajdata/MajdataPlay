@@ -233,10 +233,13 @@ namespace MajdataPlay.Scenes.View
                 _timerStartAt = _timer.UnscaledElapsedSecondsAsFloat - (float)_audioSample!.CurrentSec;
                 _state = ViewStatus.Playing;
                 _audioTimeNoOffset = (float)_audioSample!.CurrentSec;
-                _audioSample!.Speed = viewSpeed;
-                _noteAudioManager.SeekAnswerTrack(_audioSample.CurrentSec, viewSpeed);
-                _audioSample.Play();
-                _noteAudioManager.PlayAnswerTrack();
+                using (AudioManager.BeginGroup())
+                {
+                    _audioSample!.Speed = viewSpeed;
+                    _noteAudioManager.SeekAnswerTrack(_audioSample.CurrentSec, viewSpeed);
+                    _audioSample.Play();
+                    _noteAudioManager.PlayAnswerTrack();
+                }
                 _bgManager.PlayVideo(_audioTimeNoOffset, viewSpeed);
                 await UniTask.SwitchToThreadPool();
                 return true;
@@ -263,8 +266,11 @@ namespace MajdataPlay.Scenes.View
                     await UniTask.Yield();
                 _state = ViewStatus.Busy;
                 await UniTask.Yield();
-                _audioSample!.Pause();
-                _noteAudioManager.PauseAnswerTrack();
+                using (AudioManager.BeginGroup())
+                {
+                    _audioSample!.Pause();
+                    _noteAudioManager.PauseAnswerTrack();
+                }
                 _bgManager.PauseVideo();
                 _thisFrameSec = (float)_audioSample.CurrentSec;
                 _state = ViewStatus.Paused;

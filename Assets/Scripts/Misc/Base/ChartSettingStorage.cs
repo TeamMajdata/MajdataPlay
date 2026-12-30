@@ -87,7 +87,22 @@ namespace MajdataPlay.Settings
         {
             return GetSetting(chartInfo.Hash);
         }
+
+        /// <summary>Gets the settings for a chart, creating them on first use.</summary>
+        /// <param name="hash">The chart hash used to store the settings.</param>
+        /// <returns>The existing or newly created settings.</returns>
+        /// <exception cref="ArgumentNullException">The chart hash is null.</exception>
         public static ChartSetting GetSetting(string hash)
+        {
+            return FindSetting(hash, createIfMissing: true)!;
+        }
+
+        /// <summary>Looks up a chart without adding an entry for every song the player previews.</summary>
+        /// <param name="hash">The chart hash used by gameplay and the settings menu.</param>
+        /// <param name="createIfMissing">Whether to add default settings for a previously unseen chart.</param>
+        /// <returns>The chart settings, or null when no entry exists and creation was not requested.</returns>
+        /// <exception cref="ArgumentNullException">The chart hash is null.</exception>
+        internal static ChartSetting? FindSetting(string hash, bool createIfMissing = false)
         {
             ref var @lock = ref _lock;
             var isLocked = false;
@@ -98,6 +113,10 @@ namespace MajdataPlay.Settings
 
                 if (!_storage.TryGetValue(hash, out var setting))
                 {
+                    if (!createIfMissing)
+                    {
+                        return null;
+                    }
                     setting = new()
                     {
                         Hash = hash,

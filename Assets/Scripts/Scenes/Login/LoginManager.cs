@@ -1,5 +1,6 @@
 using MajdataNet.Client;
 using Cysharp.Threading.Tasks;
+using MajdataPlay.Behaviours.UI;
 using MajdataPlay.Buffers;
 using MajdataPlay.Diagnostics;
 using MajdataPlay.IO;
@@ -59,8 +60,16 @@ namespace MajdataPlay.Scenes.Login
         private GameObject _usernameClearButton;
         [SerializeField]
         private GameObject _passwordClearButton;
+
+        /// <summary>The Login button for the current endpoint.</summary>
+        [FormerlySerializedAs("Button4")]
         [SerializeField]
-        private GameObject _button4;
+        private ButtonAnimation _button4 = null!;
+
+        /// <summary>The Guest button that skips the current endpoint.</summary>
+        [FormerlySerializedAs("Button5")]
+        [SerializeField]
+        private ButtonAnimation _button5 = null!;
 
         [SerializeField]
         private GameObject _loading;
@@ -165,10 +174,16 @@ namespace MajdataPlay.Scenes.Login
             {
                 _authSessionGeneration = 1;
             }
-            _commandMailbox.Clear();
-            _isReady = false;
-            _actions.CancelAll();
+            SuspendInput();
             return _authStageGeneration;
+        }
+
+        /// <summary>Stops input and discards delayed clicks so they cannot run after a failed login.</summary>
+        private void SuspendInput()
+        {
+            _isReady = false;
+            _commandMailbox.Clear();
+            _actions.CancelAll();
         }
 
         /// <summary>Processes the published frame for field focus, clearing and login commands.</summary>
@@ -223,6 +238,14 @@ namespace MajdataPlay.Scenes.Login
                 commands |= UiLoginCommandFlags.Submit;
             }
             _commandMailbox.Enqueue(frame, _authStageGeneration, commands);
+        }
+
+        /// <summary>Extends or retracts the Login and Guest buttons together.</summary>
+        /// <param name="visible">Whether the player can choose Login or Guest.</param>
+        private void SetLoginButtonsVisible(bool visible)
+        {
+            _button4.SetActive(visible);
+            _button5.SetActive(visible);
         }
 
         private void UpdateClearButtons()
@@ -301,9 +324,13 @@ namespace MajdataPlay.Scenes.Login
                         {
                             return;
                         }
-                        _isReady = true;
-                        _usernameInput.readOnly = false;
-                        _passwordInput.readOnly = false;
+                        if (!_isReady)
+                        {
+                            SetLoginButtonsVisible(true);
+                            _usernameInput.readOnly = false;
+                            _passwordInput.readOnly = false;
+                            _isReady = true;
+                        }
                         var inputCommands = _commandMailbox.Consume(InputManager.CurrentUiFrame, _authStageGeneration);
                         var isRefreshQRCodeRequested = (inputCommands & UiLoginCommandFlags.RefreshQrCode) != 0;
                         try
@@ -359,8 +386,9 @@ namespace MajdataPlay.Scenes.Login
                                         var rsp = task.Result;
                                         if (rsp.Value is { IsPending: false, UserInfo: { } granted })
                                         {
+                                            SuspendInput();
+                                            SetLoginButtonsVisible(false);
                                             _loading.SetActive(true);
-                                            _isReady = false;
                                             var profile = await context.Account.ConfirmAuthorizationAsync(granted, token);
                                             await UniTask.SwitchToMainThread(token);
                                             if (!IsStageCurrent(stage, session))
@@ -484,7 +512,7 @@ namespace MajdataPlay.Scenes.Login
                                 var submitSession = _authSessionGeneration;
                                 stage = submitStage;
                                 session = submitSession;
-                                _isReady = false;
+                                SetLoginButtonsVisible(false);
                                 Hint();
                                 _usernameInput.readOnly = true;
                                 _passwordInput.readOnly = true;

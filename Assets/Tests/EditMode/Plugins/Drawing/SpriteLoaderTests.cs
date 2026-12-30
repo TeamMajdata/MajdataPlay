@@ -1,6 +1,8 @@
 using System.Collections;
+using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading;
+using System.Threading.Tasks;
 using Cysharp.Threading.Tasks;
 using MajdataPlay.Drawing;
 using NUnit.Framework;
@@ -223,19 +225,77 @@ namespace MajdataPlay.Tests.Plugins.Drawing
             Assert.That(missing, Is.SameAs(SpriteLoader.EmptySprite));
         });
 
-        /// <summary>Checks that a canceled asynchronous file load logs an error and returns the empty sprite.</summary>
+        /// <summary>Checks that canceled asynchronous loads return the empty sprite without logging an error.</summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]
-        public IEnumerator LoadFromFileAsync_Canceled_ReturnsEmptySprite() => UniTask.ToCoroutine(async () =>
+        public IEnumerator LoadAsync_Canceled_ReturnsEmptySpriteSilently() => UniTask.ToCoroutine(async () =>
         {
             var path = WritePng("canceled.png", 2, 2);
             using var cancellation = new CancellationTokenSource();
             cancellation.Cancel();
+
+            var fromFile = await SpriteLoader.LoadFromFileAsync(path, true, cancellation.Token);
+            var fromMemory = await SpriteLoader.LoadFromMemoryAsync(TestImages.CreatePng(2, 2), true, cancellation.Token);
+
+            Assert.That(fromFile, Is.SameAs(SpriteLoader.EmptySprite));
+            Assert.That(fromMemory, Is.SameAs(SpriteLoader.EmptySprite));
+            LogAssert.NoUnexpectedReceived();
+        });
+
+        /// <summary>Checks that a file that cannot be opened logs an error and yields the empty sprite.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator LoadFromFileAsync_UnreadableFile_ReturnsEmptySprite() => UniTask.ToCoroutine(async () =>
+        {
+            var file = _directory.Directory.CreateFile("locked.png");
+            file.WriteAllBytes(TestImages.CreatePng(2, 2));
             LogAssert.Expect(LogType.Error, s_fileError);
 
-            var sprite = await SpriteLoader.LoadFromFileAsync(path, true, cancellation.Token);
+            Sprite sprite;
+            using (file.OpenWrite(true))
+            {
+                sprite = await SpriteLoader.LoadFromFileAsync(file.Location);
+            }
 
             Assert.That(sprite, Is.SameAs(SpriteLoader.EmptySprite));
+        });
+
+        /// <summary>Checks that a file larger than one read chunk loads completely.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator LoadFromFileAsync_FileSpanningSeveralChunks_LoadsAllPixels() => UniTask.ToCoroutine(async () =>
+        {
+            const int Size = 300;
+            var png = TestImages.CreateNoisePng(Size);
+            var file = _directory.Directory.CreateFile("noise.png");
+            file.WriteAllBytes(png);
+
+            var expected = Track(SpriteLoader.LoadFromMemory(png, false));
+            var synchronous = Track(SpriteLoader.LoadFromFile(file.Location, false));
+            var asynchronous = Track(await SpriteLoader.LoadFromFileAsync(file.Location, false));
+
+            Assert.That(png.Length, Is.GreaterThan(2 * 128 * 1024));
+            AssertSprite(asynchronous, Size, Size);
+            Assert.That(synchronous.texture.GetPixels32(), Is.EqualTo(expected.texture.GetPixels32()));
+            Assert.That(asynchronous.texture.GetPixels32(), Is.EqualTo(expected.texture.GetPixels32()));
+        });
+
+        /// <summary>
+        /// Regression test: an await on a worker thread returns to that worker unless configured otherwise. Sprites of loads
+        /// started on workers must still be created on the main thread.
+        /// </summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator LoadFromFileAsync_ManyFromWorkerThreads_CreatesEverySprite() => UniTask.ToCoroutine(async () =>
+        {
+            var path = WritePng("concurrent.png", 6, 4);
+
+            var sprites = await Task.WhenAll(Enumerable.Range(0, 200).Select(_ => Task.Run(() => SpriteLoader.LoadFromFileAsync(path))));
+
+            foreach (var sprite in sprites)
+            {
+                AssertSprite(Track(sprite), 6, 4);
+            }
         });
     }
 }

@@ -190,7 +190,7 @@ namespace MajdataPlay.Tests.Game.Notes.PlayMode
             yield return null;
         }
 
-#if !(UNITY_ANDROID || UNITY_IOS)
+#if !(UNITY_ANDROID || UNITY_IOS || UNITY_OPENHARMONY)
         /// <summary>Checks that outer touch notes try the next button click when the first one is too early.</summary>
         [Test]
         public void TimestampedOuterTouch_UsesTheNextButtonClick()

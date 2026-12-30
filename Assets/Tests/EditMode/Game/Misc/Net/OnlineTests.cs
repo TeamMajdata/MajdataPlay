@@ -1,3 +1,4 @@
+using Sdk = MajdataNet.Client.Models;
 using ChartChangeKind = MajdataNet.Client.Models.ChartChangeKind;
 using CommentSort = MajdataNet.Client.Models.CommentSort;
 using UserProfile = MajdataNet.Client.Models.UserProfile;
@@ -14,8 +15,11 @@ using MajdataPlay.Net;
 using MajdataPlay.Net.Models;
 using MajdataPlay.Diagnostics;
 using MajdataPlay.Scenes.Game;
+using MajdataPlay.Scenes.Game.Notes;
+using MajdataPlay.Settings;
 using MajdataPlay.Tests;
 using MajdataPlay.Tests.Game.Misc.Support;
+using MajdataPlay.Tests.Game.Scenes.PlayMode.Support;
 using Newtonsoft.Json.Linq;
 using NUnit.Framework;
 using UnityEngine.TestTools;
@@ -29,6 +33,9 @@ namespace MajdataPlay.Tests.Game.Misc.Net
     /// </summary>
     public class OnlineTests
     {
+        /// <summary>The text identifying the warning about a score refused as too large.</summary>
+        private const string TooLargeWarning = "refused the score with its recording as too large";
+
         /// <summary>The stub HTTP clients.</summary>
         private StubHttpScope _http = null!;
 
@@ -1322,19 +1329,400 @@ namespace MajdataPlay.Tests.Game.Misc.Net
 
                 using var cancellation = new CancellationTokenSource();
                 cancellation.Cancel();
-                await AssertCanceledAsync(song.Activity.SubmitScoreAsync(score, ChartLevel.Master, cancellation.Token).AsTask());
+                await AssertCanceledAsync(song.Activity.SubmitScoreAsync(score, ChartLevel.Master, null, cancellation.Token).AsTask());
+                await AssertCanceledAsync(song.Activity.SubmitScoreAsync(score, ChartLevel.Master, token: cancellation.Token).AsTask());
                 Assert.That(_http.Requests.Length, Is.EqualTo(1));
             });
+        }
+
+        /// <summary>Checks the fifteen raw grades and all five groups on the level route and its legacy fallback.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator PostScoreAsync_BothRoutesKeepIndividualJudgments()
+        {
+            return UniTask.ToCoroutine(async () =>
+            {
+                using var song = CreateSong();
+                _http.Responder = request => request.RequestUri!.AbsolutePath.Contains("maiscore/level/")
+                    ? StubHttpScope.Respond(HttpStatusCode.NotFound, string.Empty)
+                    : StubHttpScope.Respond(HttpStatusCode.OK, string.Empty);
+                var score = new MaiScore
+                {
+                    LevelHash = new string('a', 64),
+                    JudgeStyle = JudgeStyleOption.GACHI,
+                    JudgeDetail = JudgeRecords.Detail(
+                        tap: JudgeRecords.Info(
+                            (JudgeGrade.Miss, 1), (JudgeGrade.LateGood, 2), (JudgeGrade.LateGreat3rd, 3),
+                            (JudgeGrade.LateGreat2nd, 4), (JudgeGrade.LateGreat, 5), (JudgeGrade.LatePerfect3rd, 6),
+                            (JudgeGrade.LatePerfect2nd, 7), (JudgeGrade.Perfect, 8), (JudgeGrade.FastPerfect2nd, 9),
+                            (JudgeGrade.FastPerfect3rd, 10), (JudgeGrade.FastGreat, 11), (JudgeGrade.FastGreat2nd, 12),
+                            (JudgeGrade.FastGreat3rd, 13), (JudgeGrade.FastGood, 14), (JudgeGrade.TooFast, 15)),
+                        hold: JudgeRecords.Info((JudgeGrade.Perfect, 16)),
+                        slide: JudgeRecords.Info((JudgeGrade.Perfect, 17)),
+                        breakInfo: JudgeRecords.Info((JudgeGrade.Perfect, 18)),
+                        touch: JudgeRecords.Info((JudgeGrade.Perfect, 19)))
+                };
+
+                Assert.That((await song.Activity.SubmitScoreAsync(score, ChartLevel.Master)).IsSuccess, Is.True);
+
+                var expectedTap = JObject.Parse(@"{
+                    ""miss"":1, ""lateGood"":2, ""lateGreat3rd"":3, ""lateGreat2nd"":4, ""lateGreat"":5,
+                    ""latePerfect3rd"":6, ""latePerfect2nd"":7, ""perfect"":8, ""fastPerfect2nd"":9,
+                    ""fastPerfect3rd"":10, ""fastGreat"":11, ""fastGreat2nd"":12, ""fastGreat3rd"":13,
+                    ""fastGood"":14, ""tooFast"":15
+                }");
+                Assert.That(_http.Requests, Has.Length.EqualTo(2));
+                foreach (var request in _http.Requests)
+                {
+                    var body = JObject.Parse(request.Body);
+                    Assert.That((int?)body["judge_style"], Is.EqualTo(2));
+                    Assert.That(body.ContainsKey("playback_record"), Is.False);
+                    var detail = body["detail"]!;
+                    Assert.That(JToken.DeepEquals(detail["tap"], expectedTap), Is.True, request.Body);
+                    Assert.That((int?)detail["hold"]!["perfect"], Is.EqualTo(16));
+                    Assert.That((int?)detail["slide"]!["perfect"], Is.EqualTo(17));
+                    Assert.That((int?)detail["break"]!["perfect"], Is.EqualTo(18));
+                    Assert.That((int?)detail["touch"]!["perfect"], Is.EqualTo(19));
+                }
+            });
+        }
+
+        /// <summary>Checks that the level route carries the IO events in play order with the exact protocol fields.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator PostScoreAsync_LevelRouteSendsPlayback()
+        {
+            return UniTask.ToCoroutine(async () =>
+            {
+                using var song = CreateSong();
+                _http.RespondWith(HttpStatusCode.OK);
+                var score = new MaiScore { LevelHash = new string('a', 64) };
+
+                Assert.That((await song.Activity.SubmitScoreAsync(score, ChartLevel.Master, CreatePlayback())).IsSuccess, Is.True);
+
+                var request = _http.Requests.Single();
+                Assert.That(request.Uri.AbsolutePath, Is.EqualTo($"/api/maiscore/level/{score.LevelHash}"));
+                var body = JObject.Parse(request.Body);
+                Assert.That(body.Properties().Select(property => property.Name),
+                    Is.EquivalentTo(new[] { "chartId", "acc", "dxScore", "comboState", "playback_record" }));
+                AssertPlayback(body);
+            });
+        }
+
+        /// <summary>Checks that the legacy fallback carries the same IO events as the unsupported level route.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator PostScoreAsync_LegacyFallbackSendsPlayback()
+        {
+            return UniTask.ToCoroutine(async () =>
+            {
+                using var song = CreateSong();
+                _http.Responder = request => request.RequestUri!.AbsolutePath.Contains("maiscore/level/")
+                    ? StubHttpScope.Respond(HttpStatusCode.NotFound, string.Empty)
+                    : StubHttpScope.Respond(HttpStatusCode.OK, string.Empty);
+                var score = new MaiScore { LevelHash = new string('a', 64) };
+
+                Assert.That((await song.Activity.SubmitScoreAsync(score, ChartLevel.Master, CreatePlayback())).IsSuccess, Is.True);
+
+                var requests = _http.Requests;
+                Assert.That(requests, Has.Length.EqualTo(2));
+                AssertPlayback(JObject.Parse(requests[0].Body));
+                Assert.That(requests[1].Uri.AbsolutePath, Is.EqualTo($"/api/maichart/{song.Id}/score"));
+                var legacy = JObject.Parse(requests[1].Body);
+                Assert.That(legacy.Properties().Select(property => property.Name),
+                    Is.EquivalentTo(new[] { "hash", "chartLevel", "acc", "dxScore", "comboState", "playback_record" }));
+                AssertPlayback(legacy);
+            });
+        }
+
+        /// <summary>Checks on both routes that a missing recording is omitted and an idle recording retains its frames.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator PostScoreAsync_DistinguishesMissingAndEmptyRecording()
+        {
+            return UniTask.ToCoroutine(async () =>
+            {
+                using var song = CreateSong();
+                _http.RespondWith(HttpStatusCode.OK);
+                var scores = new[] { new MaiScore { LevelHash = new string('a', 64) }, new MaiScore() };
+                foreach (var score in scores)
+                {
+                    Assert.That((await song.Activity.SubmitScoreAsync(score, ChartLevel.Master, null)).IsSuccess, Is.True);
+                    Assert.That(JObject.Parse(_http.Requests.Last().Body).ContainsKey("playback_record"), Is.False);
+
+                    var idle = new Sdk.PlaybackRecord { Frames = new[] { new Sdk.PlaybackFrame { Time = 1f, Delta = 0.016f } } };
+                    Assert.That((await song.Activity.SubmitScoreAsync(score, ChartLevel.Master, idle)).IsSuccess, Is.True);
+                    var playback = JObject.Parse(_http.Requests.Last().Body)["playback_record"]!;
+                    Assert.That(playback["frames"]!.Count(), Is.EqualTo(1));
+                    var records = playback["records"];
+                    Assert.That(records?.Type, Is.EqualTo(JTokenType.Array));
+                    Assert.That(records!.Count(), Is.EqualTo(0));
+                }
+                Assert.That(_http.Requests, Has.Length.EqualTo(4));
+            });
+        }
+
+        /// <summary>Checks that a score refused as too large is sent once more without its IO events, with a single warning.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator PostScoreAsync_TooLargeRequestIsResentWithoutRecords()
+        {
+            return UniTask.ToCoroutine(async () =>
+            {
+                using var song = CreateSong();
+                var warningsBefore = CountQueuedWarnings(TooLargeWarning);
+                _http.Responder = _ => StubHttpScope.Respond(
+                    _http.Requests.Length == 1 ? HttpStatusCode.RequestEntityTooLarge : HttpStatusCode.OK, string.Empty);
+                var score = new MaiScore
+                {
+                    LevelHash = new string('a', 64),
+                    DXScore = 42,
+                    JudgeStyle = JudgeStyleOption.DEFAULT,
+                    JudgeDetail = JudgeRecords.Detail(tap: JudgeRecords.Info((JudgeGrade.Perfect, 14)))
+                };
+
+                Assert.That((await song.Activity.SubmitScoreAsync(score, ChartLevel.Master, CreatePlayback())).IsSuccess, Is.True);
+
+                var requests = _http.Requests;
+                Assert.That(requests, Has.Length.EqualTo(2));
+                Assert.That(requests[1].Uri, Is.EqualTo(requests[0].Uri));
+                var refused = JObject.Parse(requests[0].Body);
+                AssertPlayback(refused);
+                Assert.That((int?)refused["judge_style"], Is.Zero);
+                Assert.That((int?)refused["detail"]!["tap"]!["perfect"], Is.EqualTo(14));
+                refused.Remove("playback_record");
+                Assert.That(JToken.DeepEquals(JObject.Parse(requests[1].Body), refused), Is.True, "Only the recording is dropped.");
+                Assert.That(CountQueuedWarnings(TooLargeWarning) - warningsBefore, Is.EqualTo(1));
+            });
+        }
+
+        /// <summary>Checks that both rounds use the same fallback when the legacy route refuses the score as too large.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator PostScoreAsync_TooLargeLegacyRequestRepeatsFallbackWithoutRecords()
+        {
+            return UniTask.ToCoroutine(async () =>
+            {
+                using var song = CreateSong();
+                _http.Responder = request =>
+                {
+                    if (request.RequestUri!.AbsolutePath.Contains("maiscore/level/"))
+                    {
+                        return StubHttpScope.Respond(HttpStatusCode.NotFound, string.Empty);
+                    }
+                    var hasRecords = JObject.Parse(_http.Requests.Last().Body).ContainsKey("playback_record");
+                    return StubHttpScope.Respond(hasRecords ? HttpStatusCode.RequestEntityTooLarge : HttpStatusCode.OK, string.Empty);
+                };
+                var score = new MaiScore { LevelHash = new string('a', 64) };
+
+                Assert.That((await song.Activity.SubmitScoreAsync(score, ChartLevel.Master, CreatePlayback())).IsSuccess, Is.True);
+
+                var levelPath = $"/api/maiscore/level/{score.LevelHash}";
+                var legacyPath = $"/api/maichart/{song.Id}/score";
+                var requests = _http.Requests;
+                Assert.That(requests.Select(request => request.Uri.AbsolutePath),
+                    Is.EqualTo(new[] { levelPath, legacyPath, levelPath, legacyPath }));
+                Assert.That(requests.Select(request => JObject.Parse(request.Body).ContainsKey("playback_record")),
+                    Is.EqualTo(new[] { true, true, false, false }));
+            });
+        }
+
+        /// <summary>Checks that a server refusing even the score without IO events receives no third request.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator PostScoreAsync_PersistentTooLargeFailsAfterSecondRequest()
+        {
+            return UniTask.ToCoroutine(async () =>
+            {
+                using var song = CreateSong();
+                _http.RespondWith(HttpStatusCode.RequestEntityTooLarge);
+                var score = new MaiScore { LevelHash = new string('a', 64) };
+
+                var result = await song.Activity.SubmitScoreAsync(score, ChartLevel.Master, CreatePlayback());
+
+                Assert.That(result.IsSuccess, Is.False);
+                Assert.That(result.StatusCode, Is.EqualTo(HttpStatusCode.RequestEntityTooLarge));
+                Assert.That(_http.Requests, Has.Length.EqualTo(2));
+            });
+        }
+
+        /// <summary>Checks the failures that must not send a play again, because it may be stored already or cannot get smaller.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator PostScoreAsync_OtherFailuresAreNotResentWithoutRecords()
+        {
+            return UniTask.ToCoroutine(async () =>
+            {
+                using var song = CreateSong();
+                var score = new MaiScore { LevelHash = new string('a', 64) };
+                foreach (var status in new[] { HttpStatusCode.BadRequest, HttpStatusCode.ServiceUnavailable })
+                {
+                    _http.RespondWith(status);
+                    var before = _http.Requests.Length;
+                    var rejected = await song.Activity.SubmitScoreAsync(score, ChartLevel.Master, CreatePlayback());
+                    Assert.That(rejected.StatusCode, Is.EqualTo(status));
+                    Assert.That(_http.Requests.Length - before, Is.EqualTo(1), $"Status {status}");
+                }
+
+                _http.Responder = _ => throw new HttpRequestException("offline");
+                var beforeTransport = _http.Requests.Length;
+                var failed = await song.Activity.SubmitScoreAsync(score, ChartLevel.Master, CreatePlayback());
+                Assert.That(failed.Error!.OutcomeUnknown, Is.True);
+                Assert.That(_http.Requests.Length - beforeTransport, Is.EqualTo(1), "Transport failure");
+
+                _http.RespondWith(HttpStatusCode.RequestEntityTooLarge);
+                var beforePlain = _http.Requests.Length;
+                var plain = await song.Activity.SubmitScoreAsync(score, ChartLevel.Master);
+                Assert.That(plain.StatusCode, Is.EqualTo(HttpStatusCode.RequestEntityTooLarge));
+                Assert.That(_http.Requests.Length - beforePlain, Is.EqualTo(1), "Too large without records");
+            });
+        }
+
+        /// <summary>Checks that canceling while the server refuses the score as too large prevents the second request.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator PostScoreAsync_CancellationPreventsResendWithoutRecords()
+        {
+            return UniTask.ToCoroutine(async () =>
+            {
+                using var song = CreateSong();
+                using var cancellation = new CancellationTokenSource();
+                _http.Responder = _ =>
+                {
+                    cancellation.Cancel();
+                    return StubHttpScope.Respond(HttpStatusCode.RequestEntityTooLarge, string.Empty);
+                };
+                var score = new MaiScore { LevelHash = new string('a', 64) };
+
+                await AssertCanceledAsync(song.Activity.SubmitScoreAsync(score, ChartLevel.Master, CreatePlayback(), cancellation.Token).AsTask());
+
+                Assert.That(_http.Requests, Has.Length.EqualTo(1));
+            });
+        }
+
+        /// <summary>Checks that a full recording fits the server's 32 MiB JSON limit, including randomized placements.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator PostScoreAsync_LongestRecordingFitsRequestLimit()
+        {
+            return UniTask.ToCoroutine(async () =>
+            {
+                using var song = CreateSong();
+                _http.RespondWith(HttpStatusCode.OK);
+                var frames = new Sdk.PlaybackFrame[Sdk.PlaybackRecord.MaxFrames];
+                var records = new Sdk.PlaybackInput[Sdk.PlaybackRecord.MaxRecords];
+                const float duration = 1.2345679e-20f;
+                Array.Fill(frames, new Sdk.PlaybackFrame { Time = -duration, Delta = duration });
+                Array.Fill(records, new Sdk.PlaybackInput
+                {
+                    FrameIndex = frames.Length - 1,
+                    InputId = 135,
+                    State = 1,
+                    PressTime = -duration
+                });
+                var areas = Enumerable.Range(0, 33).ToArray();
+                var randomMaps = Enumerable.Range(0, Sdk.PlaybackRecord.MaxRandomMaps)
+                    .Select(index => new Sdk.PlaybackRandomMap { PointIndex = index, Areas = areas }).ToArray();
+                var playback = new Sdk.PlaybackRecord
+                {
+                    Frames = frames,
+                    Records = records,
+                    Settings = new Sdk.PlaybackSettings { RandomMaps = randomMaps }
+                };
+                var score = new MaiScore
+                {
+                    LevelHash = new string('a', 64),
+                    JudgeStyle = JudgeStyleOption.DEFAULT,
+                    JudgeDetail = JudgeRecords.Detail(tap: JudgeRecords.Info((JudgeGrade.Perfect, records.Length)))
+                };
+
+                Assert.That((await song.Activity.SubmitScoreAsync(score, ChartLevel.Master, playback)).IsSuccess, Is.True);
+                // The body is ASCII, so its length equals the number of bytes sent.
+                Assert.That(_http.Requests.Single().Body.Length, Is.LessThanOrEqualTo(32 * 1024 * 1024));
+            });
+        }
+
+        /// <summary>Creates a short play with a mapped click, a held zone and a frame without changes.</summary>
+        /// <returns>A playback record in processing order.</returns>
+        private static Sdk.PlaybackRecord CreatePlayback()
+        {
+            return new Sdk.PlaybackRecord
+            {
+                Settings = new Sdk.PlaybackSettings
+                {
+                    AudioOffsetSec = 0.03125f,
+                    InputTimestampJudge = false,
+                    ContinuousSlidePath = true
+                },
+                Frames = new[]
+                {
+                    new Sdk.PlaybackFrame { Time = -0.125f, Delta = 0.015625f },
+                    new Sdk.PlaybackFrame { Time = -0.0625f, Delta = 0.0625f },
+                    new Sdk.PlaybackFrame { Time = 0.03125f, Delta = 0.0625f }
+                },
+                Records = new[]
+                {
+                    new Sdk.PlaybackInput { FrameIndex = 0, InputId = 16, State = 1, PressTime = -0.125125f },
+                    new Sdk.PlaybackInput { FrameIndex = 2, InputId = 135, State = 2 },
+                    new Sdk.PlaybackInput { FrameIndex = 2, InputId = 16, State = 1 },
+                    new Sdk.PlaybackInput { FrameIndex = 2, InputId = 16, State = 0 }
+                }
+            };
+        }
+
+        /// <summary>Checks every field sent from the playback fixture to either score endpoint.</summary>
+        /// <param name="body">The submitted JSON body.</param>
+        private static void AssertPlayback(JObject body)
+        {
+            var expected = JObject.Parse(@"{
+                ""version"":1,
+                ""settings"":{
+                    ""audio_offset_sec"":0.03125, ""display_offset_sec"":0,
+                    ""judge_offset_sec"":0, ""touch_panel_offset_sec"":0,
+                    ""input_timestamp_judge"":false, ""judge_mode"":""modern"",
+                    ""mirror"":""off"", ""rotation"":0, ""slide_skipping"":true,
+                    ""subdivide_slide_judge_grade"":false, ""button_ring_for_touch"":false,
+                    ""continuous_slide_path"":true
+                },
+                ""frames"":[
+                    {""time"":-0.125,""delta"":0.015625},
+                    {""time"":-0.0625,""delta"":0.0625},
+                    {""time"":0.03125,""delta"":0.0625}
+                ],
+                ""records"":[
+                    {""frame_index"":0,""input_id"":16,""state"":1,""press_time"":-0.125125},
+                    {""frame_index"":2,""input_id"":135,""state"":2},
+                    {""frame_index"":2,""input_id"":16,""state"":1},
+                    {""frame_index"":2,""input_id"":16,""state"":0}
+                ]
+            }");
+            Assert.That(body.ContainsKey("records"), Is.False);
+            var playback = body["playback_record"]!;
+            // Mono may write more decimal digits than CoreCLR for the same binary32 press.
+            var actualPress = playback["records"]![0]!["press_time"]!;
+            var expectedPress = expected["records"]![0]!["press_time"]!;
+            Assert.That(actualPress.Type, Is.EqualTo(JTokenType.Float));
+            Assert.That((float)actualPress, Is.EqualTo((float)expectedPress));
+            expectedPress.Replace(actualPress.DeepClone());
+            Assert.That(JToken.DeepEquals(playback, expected), Is.True, body.ToString());
         }
 
         /// <summary>Counts queued warnings about submitting a score through an older API.</summary>
         /// <returns>The number of queued warnings for legacy score submissions.</returns>
         private static int CountQueuedLegacyScoreWarnings()
         {
+            return CountQueuedWarnings("Submitting score through the legacy API");
+        }
+
+        /// <summary>Counts queued warnings containing a text.</summary>
+        /// <param name="text">The text identifying the warning.</param>
+        /// <returns>The number of matching queued warnings.</returns>
+        private static int CountQueuedWarnings(string text)
+        {
             var logs = PrivateMember.GetStaticField<IEnumerable>(typeof(MajDebug), "s_logQueue");
             return logs.Cast<object>().Count(log =>
                 PrivateMember.GetProperty<LogLevel>(log, "Level") == LogLevel.Warning
-                && PrivateMember.GetProperty<object>(log, "Condition").ToString()!.Contains("Submitting score through the legacy API"));
+                && PrivateMember.GetProperty<object>(log, "Condition").ToString()!.Contains(text));
         }
 
         /// <summary>Checks that the network assembly owns all wire contracts and has no dependency on the game.</summary>

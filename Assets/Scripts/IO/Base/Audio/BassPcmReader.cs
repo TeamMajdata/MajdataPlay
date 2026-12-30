@@ -1,3 +1,4 @@
+#if !UNITY_OPENHARMONY || UNITY_EDITOR
 using MajdataPlay.Diagnostics;
 using MajdataPlay.Utils;
 using ManagedBass;
@@ -233,3 +234,4 @@ namespace MajdataPlay.IO
         }
     }
 }
+#endif

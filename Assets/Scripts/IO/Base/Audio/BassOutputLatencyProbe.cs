@@ -1,3 +1,4 @@
+#if !UNITY_OPENHARMONY || UNITY_EDITOR
 #nullable enable
 using AOT;
 using ManagedBass;
@@ -173,3 +174,4 @@ namespace MajdataPlay.IO
 #endif
     }
 }
+#endif

@@ -43,3 +43,25 @@ For TestFlight publishing, run `ruby Tools/Tests/Modules/MacRunnerValidation/tes
 and `python3 -B -m unittest discover -s Tools/Tests/Modules/MacRunnerValidation`.
 These exercise the seven-day boundary, legacy compliance repair, commit notes, and signed
 IPA metadata checks with local fixtures. They do not change App Store Connect.
+
+## OpenHarmony
+
+Run the same checks as the `build-openharmony` job from the repository root.
+
+```bash
+python3 -B Tools/Tests/Modules/CurlAbiValidation/test_openharmony.py
+python3 -B Tools/Tests/Modules/OpenHarmonyImportValidation/test_entry_resources.py
+python3 -B -m unittest discover -s Tools/Tests/Modules/MacRunnerValidation -p 'test_openharmony*.py'
+python3 -B Tools/Tests/Modules/MacRunnerValidation/test_mac_runner.py OpenHarmonyWorkflowTests
+```
+
+The tests use a stand-in editor and synthetic HAPs to check the build flags,
+isolation from custom signing and npm settings, exit codes, stale output,
+ZIP naming, default compression, byte-for-byte HAP preservation, entry metadata
+and mandatory ARM64 libraries. The tests simulate the shared artifact download
+and check the release checksum, source links, version and revision. Workflow
+checks cover PR isolation and validation before the shared Nightly tag moves.
+They do not upload packages or change tags. The real
+[Mac build](../../../CI/README.md#openharmony-ci) additionally needs the
+activated editor and DevEco toolchain. Device installation and playback
+require separate verification.

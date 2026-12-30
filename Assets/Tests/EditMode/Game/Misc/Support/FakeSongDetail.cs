@@ -67,6 +67,12 @@ namespace MajdataPlay.Tests.Game.Misc.Support
         /// <summary>Gets the designer of each level.</summary>
         public ReadOnlySpan<string> Designers => _designers;
 
+        /// <summary>Gets or sets the coauthor names searched by keyword filters.</summary>
+        public string[] CoauthorNameValues { get; set; } = Array.Empty<string>();
+
+        /// <summary>Gets the coauthor names.</summary>
+        public ReadOnlySpan<string> CoauthorNames => CoauthorNameValues;
+
         /// <summary>Gets the label of each level.</summary>
         public ReadOnlySpan<string> Levels => _levels;
 

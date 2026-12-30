@@ -5,7 +5,7 @@ as `majplay-ci`. Both services may use the existing HTTP proxy
 `http://127.0.0.1:10808`; configure it in their service environment, including
 lowercase `http_proxy` and `https_proxy` for tools that require them.
 
-## Three concurrent runner instances
+## Runner instances
 
 | Runner directory | Custom label | Build | Work directory |
 | --- | --- | --- | --- |
@@ -13,13 +13,84 @@ lowercase `http_proxy` and `https_proxy` for tools that require them.
 | `~/actions-runner-apple` | `majplay-apple` | macOS | `~/actions-runner-apple/_work-macos` |
 | `~/actions-runner-ios` | `majplay-ios` | iOS | `~/actions-runner-apple/_work` |
 
-All three runners register with `self-hosted`, `macOS`, and `ARM64` labels. The
+The OpenHarmony job uses a fourth runner on the same Mac. Its installation and
+work directory are on the workspace volume.
+
+| Runner directory | Custom label | Build | Work directory |
+| --- | --- | --- | --- |
+| `/Volumes/iSCSI-Storage/workspace/actions-runner-ohos` | `majplay-ohos` | OpenHarmony | `/Volumes/iSCSI-Storage/workspace/actions-runner-ohos/_work` |
+
+All four runners register with `self-hosted`, `macOS`, and `ARM64` labels. The
 Apple matrix maps its two targets to different custom labels, so Android, macOS
 and iOS can run simultaneously on the Mac. Work directories must be distinct:
 concurrent jobs must not share the runner's `_temp` or `_actions` directories.
 The iOS runner deliberately inherits the former Apple work directory to preserve
 absolute paths in its existing IL2CPP cache. The macOS checkout is moved once to
 `_work-macos`; its Git objects and Library are retained.
+
+## OpenHarmony CI
+
+The `build-openharmony` job in [Build Project](../../.github/workflows/main.yml)
+runs the curl, chart import, runner and ZIP checks. Pull requests to `main`
+run just those checks on GitHub-hosted Ubuntu. Pushes to `dev`, `fastlane-ios`,
+`test_workflow` and `github-ci` and manual branch runs in
+`TeamMajdata/MajdataPlay` run the checks and build the HAP on the Mac.
+Version tags skip OpenHarmony. Keep the build branches protected and restrict
+runner access to trusted workflows. A label selects a machine and grants no
+isolation.
+
+Register the ARM64 runner as `majplay-ohos` with the same custom label and the
+default `_work` directory. Run it under `majplay-ci` with its own launchd service.
+Provision the [Tuanjie toolchain](../Tuanjie/README.md#requirements) and activate
+Tuanjie **2022.3.62t21** for the service account. Verify access to the workspace,
+Git LFS, the package registries and `ohpm` from that service. The editor needs
+the OpenHarmony module. These paths can be overridden in the service environment.
+
+| Variable | Default |
+| --- | --- |
+| `TUANJIE_EDITOR` | `/Applications/Tuanjie/Tuanjie.app/Contents/MacOS/Tuanjie` |
+| `DEVECO_HOME` | `/Applications/DevEco-Studio.app` |
+
+The Mac mini overrides both paths. Its editor and OpenHarmony module live in
+`/Volumes/iSCSI-Storage/workspace/Editor/2022.3.62t21`, with the executable at
+`Tuanjie.app/Contents/MacOS/Tuanjie` inside that directory. DevEco Studio lives
+at `/Volumes/iSCSI-Storage/workspace/DevEco-Studio.app`. If the editor reports
+`No valid Unity Editor license found`, activate Tuanjie for the runner account
+and rerun the failed job. The OpenHarmony job never uses the Unity 6 license secrets.
+
+The checkout lives at `projects/OpenHarmony` in the job workspace. After a
+recursive checkout and `bash Tools/CI/fetch_ffmpeg_lfs.sh`, run
+`bash Tools/CI/build_openharmony_runner.sh` from that checkout. It requires
+`GITHUB_WORKSPACE` and `RUNNER_TEMP` and prepares the sibling project
+`projects/Tuanjie-2022.3.62t21`. Keep its Library locally for incremental builds.
+One build at a time uses the copy. Never open the Unity 6 checkout in Tuanjie.
+
+The job clears custom signing variables and uses the engine development
+signature, which a phone may reject. It validates the new HAP before replacing
+`out/OpenHarmony/MajdataPlay.hap` in the job workspace. A failed build leaves
+the last verified HAP in place. Inspect `out/OpenHarmony/editor.log` on the Mac
+for editor errors. The project copy, caches and logs stay on the Mac.
+
+The Mac wraps the verified HAP in a single ZIP with default DEFLATE compression.
+Like Android, it reads `bundleVersion` from `ProjectSettings/ProjectSettings.asset`
+and appends the Mac build date and the first seven characters of the commit SHA.
+For example, `MajdataPlay-OpenHarmony-2.1.5-20261224-72f365c-nightly.arm64-v8a.zip`
+contains one identically named `.hap` at the archive root. Extract it before
+installation. Compression leaves the signed HAP unchanged.
+
+Actions retains the `out-OpenHarmony` artifact for seven days. It stores the
+release ZIP without recompressing it. Manual builds stop there. The Mac job
+has read-only repository access and never publishes a release.
+
+On a branch push, the shared Ubuntu `publish-nightly` job waits for the
+Windows/Linux, Android, Apple and OpenHarmony jobs to succeed. It downloads
+the artifacts and checks the OpenHarmony ZIP in `collected/out-OpenHarmony`
+against the project version, commit, entry module and ARM64 libraries. A
+failed check or an outdated branch head stops publication before the tag
+moves. The [Nightly release](https://github.com/TeamMajdata/MajdataPlay/releases/tag/nightly)
+contains the single ZIP alongside the other platforms. Its notes include
+the development signature warning, ZIP checksum, source revision and license
+links. The manual Nightly draft workflow also copies this ZIP.
 
 ## Git LFS
 

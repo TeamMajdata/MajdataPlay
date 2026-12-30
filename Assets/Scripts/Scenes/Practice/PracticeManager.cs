@@ -130,9 +130,9 @@ namespace MajdataPlay.Scenes.Practice
             {
                 bgmSFX.Stop();
             }
+            _audioTrack.Volume = MajEnv.UserSettings.Volume.GetChartVolume(_gameInfo.ChartSettings, isPreview: true);
             _audioTrack.Play();
             _audioTrack.CurrentSec = _startTime;
-            _audioTrack.Volume = MajEnv.UserSettings.Volume.BGM;
             CabinetLed.SetAllLight(Color.white);
             CabinetLed.SetButtonLight(Color.green, 3);
             CabinetLed.SetButtonLight(Color.red, 4);

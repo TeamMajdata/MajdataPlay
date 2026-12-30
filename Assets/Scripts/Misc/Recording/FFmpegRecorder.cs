@@ -19,8 +19,9 @@ namespace MajdataPlay.Recording
     /// audio recorder's <see cref="IAudioRecorder.PlaybackDelay"/> is the time on the video timeline at which the first captured
     /// frame was heard. Stopping finalizes the capture and muxes both files on a worker thread, copying the video packets without
     /// re-encoding and delaying the audio by that amount, then moves the result into <see cref="MajEnv.RecordOutputsDirectory"/>.
-    /// If muxing fails, the video-only capture is kept in the output directory instead. Control the recorder on the Unity main
-    /// thread. The recorder owns the audio recorder but not the capturer component.
+    /// If muxing fails, the video-only capture is kept in the output directory instead. On OpenHarmony the finished recording then
+    /// moves to the gallery if the user agrees. Control the recorder on the Unity main thread. The recorder owns the audio recorder
+    /// but not the capturer component.
     /// </remarks>
     public sealed partial class FFmpegRecorder : IRecorder
     {
@@ -457,6 +458,9 @@ namespace MajdataPlay.Recording
                     ExceptionDispatchInfo.Capture(stopError).Throw();
                 }
                 await WriteOutputAsync(files);
+#if UNITY_OPENHARMONY && !UNITY_EDITOR
+                await OpenHarmony.RecordingGallery.MoveToGalleryAsync(MajEnv.RecordOutputsDirectory, files.OutputName);
+#endif
             }
             catch (Exception error)
             {

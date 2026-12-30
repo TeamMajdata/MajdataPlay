@@ -25,7 +25,7 @@ namespace MajdataPlay.Settings
 
             public const bool FastPractice = false;
 
-#if UNITY_ANDROID || UNITY_IOS
+#if UNITY_ANDROID || UNITY_IOS || UNITY_OPENHARMONY
             public const GameplaySubScreenClickBehaviorOption GameplaySubScreenClickBehavior = GameplaySubScreenClickBehaviorOption.TrackSkip_1_Sec_Delay;
 #else
             public const GameplaySubScreenClickBehaviorOption GameplaySubScreenClickBehavior = GameplaySubScreenClickBehaviorOption.TrackSkip;
@@ -39,7 +39,7 @@ namespace MajdataPlay.Settings
 
             public const RandomModeOption Random = RandomModeOption.Disabled;
 
-#if UNITY_ANDROID || UNITY_IOS
+#if UNITY_ANDROID || UNITY_IOS || UNITY_OPENHARMONY
             public const bool ButtonRingForTouch = true;
 #else
             public const bool ButtonRingForTouch = false;

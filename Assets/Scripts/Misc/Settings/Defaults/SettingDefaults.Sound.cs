@@ -7,7 +7,9 @@ namespace MajdataPlay.Settings
         {
             public const bool ForceMono = false;
 
-#if UNITY_ANDROID || UNITY_IOS
+#if UNITY_OPENHARMONY
+            public const SoundBackendOption Backend = SoundBackendOption.OHAudio;
+#elif UNITY_ANDROID || UNITY_IOS
             public const SoundBackendOption Backend = SoundBackendOption.BassSimple;
 #else
             public const SoundBackendOption Backend = SoundBackendOption.Wasapi;

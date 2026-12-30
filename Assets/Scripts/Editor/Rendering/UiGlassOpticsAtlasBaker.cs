@@ -1,3 +1,4 @@
+#if UNITY_6000_0_OR_NEWER // Bakes a committed asset; opening scenes as previews needs Unity 6
 using System;
 using System.Collections.Generic;
 using MajdataPlay.Rendering;
@@ -689,3 +690,4 @@ namespace MajdataPlay.Editor.Rendering
         }
     }
 }
+#endif

@@ -140,6 +140,68 @@ namespace MajdataPlay.Tests.Plugins.Net.PlayMode
             Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
             Assert.That(response.ReasonPhrase, Is.Not.Empty);
             Assert.That(response.RequestMessage, Is.SameAs(request));
+            Assert.That(await response.Content.ReadAsStringAsync(), Is.EqualTo("missing"), "API errors are described by the body.");
+        });
+
+        /// <summary>Checks that a server that cannot be reached throws like other HttpClient transports.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator Get_ThrowsWhenUnreachable() => UniTask.ToCoroutine(async () =>
+        {
+            var server = LoopbackHttpServer.Respond(200, string.Empty);
+            var url = server.Url;
+            server.Dispose();
+            using var client = new HttpClient(new UnityHttpMessageHandler());
+            var error = default(Exception?);
+
+            try
+            {
+                using var response = await SendAsync(client, new HttpRequestMessage(HttpMethod.Get, url));
+            }
+            catch (Exception e)
+            {
+                error = e;
+            }
+
+            Assert.That(error, Is.InstanceOf<HttpRequestException>());
+        });
+
+        /// <summary>Checks that a session handler returns a redirect with its target instead of following it.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator SessionHandler_ReturnsRedirect() => UniTask.ToCoroutine(async () =>
+        {
+            using var server = LoopbackHttpServer.Respond(302, string.Empty, "Location: /target", "hash: abc");
+            using var transport = new UnityHttpMessageHandler();
+            using var client = new HttpClient(transport.CreateSessionHandler(null));
+
+            using var response = await SendAsync(client, new HttpRequestMessage(HttpMethod.Get, server.Url));
+
+            Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.Found));
+            Assert.That(response.Headers.Location!.OriginalString, Is.EqualTo("/target"));
+            Assert.That(response.Headers.GetValues("hash").Single(), Is.EqualTo("abc"));
+            Assert.That(server.RequestCount, Is.EqualTo(1));
+        });
+
+        /// <summary>Checks that every response cookie is stored and sent only by the session that received it.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator SessionHandler_KeepsCookiesPerSession() => UniTask.ToCoroutine(async () =>
+        {
+            using var server = LoopbackHttpServer.Respond(200, string.Empty, "Set-Cookie: machine-id=one; Path=/", "Set-Cookie: token=two; Path=/");
+            using var transport = new UnityHttpMessageHandler();
+            var cookies = new CookieContainer();
+            using var client = new HttpClient(transport.CreateSessionHandler(cookies));
+            using var otherClient = new HttpClient(transport.CreateSessionHandler(new CookieContainer()));
+
+            using var first = await SendAsync(client, new HttpRequestMessage(HttpMethod.Get, server.Url));
+            using var second = await SendAsync(client, new HttpRequestMessage(HttpMethod.Get, server.Url));
+            using var other = await SendAsync(otherClient, new HttpRequestMessage(HttpMethod.Get, server.Url));
+            var requests = server.Requests.ToArray();
+
+            Assert.That(cookies.GetCookieHeader(new Uri(server.Url)), Is.EqualTo("machine-id=one; token=two"));
+            Assert.That(requests[1].GetHeader("Cookie"), Is.EqualTo("machine-id=one; token=two"));
+            Assert.That(requests[2].GetHeader("Cookie"), Is.Null.Or.Empty);
         });
 
         /// <summary>Checks that a request body and its content type are uploaded.</summary>

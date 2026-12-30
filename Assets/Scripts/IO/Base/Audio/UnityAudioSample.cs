@@ -176,38 +176,105 @@ namespace MajdataPlay.IO
                 _audioSource = null;
             }
         }
+        /// <summary>Loads an audio track, blocking the calling main thread until it is decoded.</summary>
+        /// <param name="filePath">The file or HTTP address of the track.</param>
+        /// <param name="gameObject">The object that receives the audio source.</param>
+        /// <returns>The created sample.</returns>
+        /// <exception cref="InvalidAudioTrackException">On OpenHarmony, the track is unsupported or cannot be loaded.</exception>
         public static UnityAudioSample Create(string filePath, GameObject gameObject)
         {
-            filePath = filePath.Replace('\\', '/');
-            string encoded = System.Uri.EscapeUriString(filePath);
-            encoded = encoded.Replace("+", "%2B");
-            using (UnityWebRequest www = UnityWebRequestMultimedia.GetAudioClip(encoded, AudioType.UNKNOWN))
+            using (var www = CreateAudioRequest(filePath))
             {
-                www.SetRequestHeader("User-Agent", MajEnv.UserAgent);
                 www.SendWebRequest();
                 while (!www.isDone) ;
-                var myClip = DownloadHandlerAudioClip.GetContent(www);
-                return new UnityAudioSample(myClip, gameObject)
+                return new UnityAudioSample(GetAudioClip(www, filePath), gameObject)
                 {
                     CanSeek = filePath.StartsWith("file://"),
                 };
             }
         }
+        /// <summary>Loads an audio track without blocking the calling main thread.</summary>
+        /// <param name="filePath">The file or HTTP address of the track.</param>
+        /// <param name="gameObject">The object that receives the audio source.</param>
+        /// <returns>The created sample.</returns>
+        /// <exception cref="InvalidAudioTrackException">On OpenHarmony, the track is unsupported or cannot be loaded.</exception>
         public static async UniTask<UnityAudioSample> CreateAsync(string filePath, GameObject gameObject)
         {
-            filePath = filePath.Replace('\\', '/');
-            string encoded = System.Uri.EscapeUriString(filePath);
-            encoded = encoded.Replace("+", "%2B");
-            using (UnityWebRequest www = UnityWebRequestMultimedia.GetAudioClip(encoded, AudioType.UNKNOWN))
+            using (var www = CreateAudioRequest(filePath))
             {
-                www.SetRequestHeader("User-Agent", MajEnv.UserAgent);
+#if UNITY_OPENHARMONY
+                try
+                {
+                    await www.SendWebRequest();
+                }
+                catch (UnityWebRequestException e)
+                {
+                    throw new InvalidAudioTrackException(e.Message, filePath);
+                }
+#else
                 await www.SendWebRequest();
-                var myClip = DownloadHandlerAudioClip.GetContent(www);
-                return new UnityAudioSample(myClip, gameObject)
+#endif
+                return new UnityAudioSample(GetAudioClip(www, filePath), gameObject)
                 {
                     CanSeek = filePath.StartsWith("file://")
                 };
             }
+        }
+        /// <summary>Creates the request that downloads and decodes an audio track.</summary>
+        /// <param name="filePath">The file or HTTP address of the track.</param>
+        /// <returns>An unsent request that the caller disposes.</returns>
+        /// <exception cref="InvalidAudioTrackException">The track is an Opus file on OpenHarmony.</exception>
+        private static UnityWebRequest CreateAudioRequest(string filePath)
+        {
+            var audioType = GetAudioType(filePath);
+            var encoded = Uri.EscapeUriString(filePath.Replace('\\', '/')).Replace("+", "%2B");
+            var www = UnityWebRequestMultimedia.GetAudioClip(encoded, audioType);
+            www.SetRequestHeader("User-Agent", MajEnv.UserAgent);
+            return www;
+        }
+        /// <summary>Gets the decoded clip of a finished request.</summary>
+        /// <param name="www">The finished request.</param>
+        /// <param name="filePath">The address of the track, used in error reports.</param>
+        /// <returns>The decoded clip.</returns>
+        /// <exception cref="InvalidAudioTrackException">On OpenHarmony, the request or the decoding failed.</exception>
+        private static AudioClip GetAudioClip(UnityWebRequest www, string filePath)
+        {
+#if UNITY_OPENHARMONY
+            if (www.result != UnityWebRequest.Result.Success)
+            {
+                throw new InvalidAudioTrackException(www.error ?? "Failed to load audio track", filePath);
+            }
+            var clip = DownloadHandlerAudioClip.GetContent(www);
+            if (clip == null)
+            {
+                throw new InvalidAudioTrackException("Failed to decode audio track", filePath);
+            }
+            return clip;
+#else
+            return DownloadHandlerAudioClip.GetContent(www);
+#endif
+        }
+        /// <summary>Selects the decoder of an audio track.</summary>
+        /// <param name="filePath">The file or HTTP address of the track.</param>
+        /// <returns>The type named by the file extension on OpenHarmony, or <see cref="AudioType.UNKNOWN"/> to let Unity detect it.</returns>
+        /// <exception cref="InvalidAudioTrackException">The track is an Opus file on OpenHarmony.</exception>
+        private static AudioType GetAudioType(string filePath)
+        {
+#if UNITY_OPENHARMONY
+            var isFileUri = Uri.TryCreate(filePath, UriKind.Absolute, out var uri) && uri.IsFile;
+            var extension = System.IO.Path.GetExtension(isFileUri ? uri.LocalPath : filePath).ToLowerInvariant();
+            return extension switch
+            {
+                ".opus" => throw new InvalidAudioTrackException("Unity audio cannot play Opus tracks on OpenHarmony; select the OHAudio backend", filePath),
+                ".mp3" => AudioType.MPEG,
+                ".ogg" => AudioType.OGGVORBIS,
+                ".wav" => AudioType.WAV,
+                ".aif" or ".aiff" => AudioType.AIFF,
+                _ => AudioType.UNKNOWN
+            };
+#else
+            return AudioType.UNKNOWN;
+#endif
         }
     }
 }

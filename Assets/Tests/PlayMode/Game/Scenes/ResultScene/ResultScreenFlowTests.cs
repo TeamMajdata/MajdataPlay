@@ -1,10 +1,14 @@
+using Sdk = MajdataNet.Client.Models;
 using System;
 using System.Collections;
 using System.Threading.Tasks;
 using LitMotion;
 using MajdataPlay.Behaviours.UI;
 using MajdataPlay.Collections;
+using MajdataPlay.Databases;
 using MajdataPlay.IO;
+using MajdataPlay.Net;
+using MajdataPlay.Net.Models;
 using MajdataPlay.Recording;
 using MajdataPlay.Tests.Game.GamePlay.PlayMode.Support;
 using MajdataPlay.Scenes.Game;
@@ -15,6 +19,7 @@ using MajdataPlay.Scenes.Result.Components;
 using MajdataPlay.Scenes.Result.Components.Indicators;
 using MajdataPlay.Settings;
 using MajdataPlay.Tests.Game.Scenes.PlayMode.Support;
+using Newtonsoft.Json.Linq;
 using NUnit.Framework;
 using TMPro;
 using Unity.VectorGraphics;
@@ -69,20 +74,26 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ResultScene
         /// <param name="dx">The DX achievement.</param>
         /// <param name="detail">The judge detail.</param>
         /// <param name="diffs">The note judge differences in milliseconds.</param>
-        private void InstallGame(GameMode mode, double dx, JudgeDetail detail, float[] diffs)
+        /// <param name="song">The played song, or null for <see cref="_song"/>.</param>
+        /// <param name="playbackRecord">The recorded input of the play, or null without a complete recording.</param>
+        private void InstallGame(GameMode mode, double dx, JudgeDetail detail, float[] diffs, ISongDetail? song = null,
+            Sdk.PlaybackRecord? playbackRecord = null)
         {
-            var info = new GameInfo(mode, new ISongDetail[] { _song }, new[] { ChartLevel.Master });
+            song ??= _song;
+            var info = new GameInfo(mode, new[] { song }, new[] { ChartLevel.Master });
             info.RecordResult(new GameResult
             {
-                SongDetail = _song,
+                SongDetail = song,
                 Level = ChartLevel.Master,
                 Acc = new Accurate { DX = dx, Classic = dx - 1 },
                 JudgeRecord = detail,
+                JudgeStyle = JudgeStyleOption.DEFAULT,
                 Fast = 3,
                 Late = 4,
                 DXScore = 900,
                 TotalDXScore = 1000,
                 NoteJudgeDiffs = diffs,
+                PlaybackRecord = playbackRecord,
             });
             Majdata<GameInfo>.Free();
             Majdata<GameInfo>.Instance = info;
@@ -117,6 +128,7 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ResultScene
             var user = AddInactiveUi<UserInfoDisplayer>("User", manager.transform);
             PrivateMember.SetField(user, "_usernameDisplayer", CreateText("Name", user.transform));
             PrivateMember.SetField(user, "_userAvatarDisplayer", CreateImage("Avatar", user.transform));
+            PrivateMember.SetField(user, "_errorIcon", CreateRect("AvatarError", user.transform));
             Activate(user);
             manager.userInfoDisplayer = user;
             manager.coverImg = CreateImage("Cover", manager.transform);
@@ -249,6 +261,93 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.ResultScene
             var feedback = PrivateMember.GetField<SongFeedbackPanel>(manager, "_feedbackPanel");
             Assert.That(feedback.IsAvailable, Is.False);
             Assert.That(feedback.IsOpen, Is.False);
+        }
+
+        /// <summary>Creates an online song whose endpoint has a sign-in method and answers through a stub handler.</summary>
+        /// <param name="handler">The handler receiving every request of the endpoint.</param>
+        /// <returns>The song, which has no level hash and therefore uses the legacy score route.</returns>
+        private OnlineSongDetail CreateOnlineSong(ScoreUploadStubHandler handler)
+        {
+            var temporary = new TemporaryDirectory();
+            AddCleanup(temporary.Dispose);
+            var previousSessions = MajEnv.Online;
+            var sessions = new OnlineSessions(_ => handler);
+            PrivateMember.SetStaticProperty(typeof(MajEnv), nameof(MajEnv.Online), sessions);
+            AddCleanup(() =>
+            {
+                sessions.Dispose();
+                PrivateMember.SetStaticProperty(typeof(MajEnv), nameof(MajEnv.Online), previousSessions);
+            });
+            // The stub server has no cover, so the screen shows the fallback cover.
+            var sprites = new GameRuntime.SpriteAssets();
+            PrivateMember.SetProperty(sprites, nameof(GameRuntime.SpriteAssets.EmptySongCover), CreateSprite("EmptyCover"));
+            PrivateMember.SetProperty(GameRuntime.Instance, nameof(GameRuntime.Sprite), sprites);
+
+            var endpoint = new ApiEndpoint { Name = "Test", Url = new Uri("https://majdataplay.test/api/") };
+            // Without a profile the feedback panel stays closed, so the score is the only upload.
+            sessions.GetContext(endpoint).SetAuthentication(NetAuthMethodOption.QRCode);
+            var detail = new MajnetSongDetail
+            {
+                Id = Guid.NewGuid().ToString(),
+                Title = "Online",
+                Artist = "Artist",
+                Designer = "Designer",
+                Description = string.Empty,
+                Levels = new[] { "1", "2", "3", "4", "13+" },
+                Uploader = "Uploader",
+                Hash = "majtest-result-online",
+            };
+            var cache = new OnlineChartCache(
+                new ObjectStore(temporary.Directory.CreateDirectory("Objects"), temporary.Directory.CreateDirectory("Partials")),
+                false);
+            var song = new OnlineSongDetail(endpoint, detail, cache.CreateTransientRecord(endpoint, detail));
+            AddCleanup(song.Dispose);
+            return song;
+        }
+
+        /// <summary>Checks that the screen submits the play's judgments, style and recorded input together.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator Start_UploadsScoreWithPlayback()
+        {
+            var handler = new ScoreUploadStubHandler();
+            var song = CreateOnlineSong(handler);
+            InstallGame(GameMode.Normal, 99, JudgeRecords.Detail(tap: JudgeRecords.Info((JudgeGrade.Perfect, 1))), Array.Empty<float>(),
+                song, new Sdk.PlaybackRecord
+                {
+                    Frames = new[]
+                    {
+                        new Sdk.PlaybackFrame { Time = -0.1f, Delta = 0.016f },
+                        new Sdk.PlaybackFrame { Time = 0.2f, Delta = 0.3f }
+                    },
+                    Records = new[]
+                    {
+                        new Sdk.PlaybackInput { InputId = 16, State = 1, FrameIndex = 0, PressTime = -0.109375f },
+                        new Sdk.PlaybackInput { InputId = 16, State = 0, FrameIndex = 1 }
+                    }
+                });
+            var manager = CreateScreen();
+
+            Activate(manager);
+            yield return WaitUntil(() => !handler.Bodies.IsEmpty && PrivateMember.GetField<Task>(manager, "_scoreSaveTask").IsCompleted);
+            // The independent cover load must complete before teardown releases the test runtime.
+            yield return WaitUntil(() => manager.coverImg.sprite == GameRuntime.Instance.Sprite.EmptySongCover);
+            CompleteAnimations(manager);
+
+            Assert.That(handler.Bodies, Has.Count.EqualTo(1));
+            var expected = JArray.Parse(@"[
+                { ""frame_index"": 0, ""input_id"": 16, ""state"": 1, ""press_time"": -0.109375 },
+                { ""frame_index"": 1, ""input_id"": 16, ""state"": 0 }
+            ]");
+            handler.Bodies.TryPeek(out var body);
+            var submitted = JObject.Parse(body!);
+            Assert.That(submitted.ContainsKey("records"), Is.False);
+            var playback = submitted["playback_record"]!;
+            Assert.That((int?)playback["version"], Is.EqualTo(1));
+            Assert.That((float?)playback["frames"]![0]!["time"], Is.EqualTo(-0.1f));
+            Assert.That(JToken.DeepEquals(playback["records"], expected), Is.True, body);
+            Assert.That((int?)submitted["judge_style"], Is.Zero);
+            Assert.That((int?)submitted["detail"]!["tap"]!["perfect"], Is.EqualTo(1));
         }
 
         /// <summary>Checks the clear marks, ranks and failure message of non-perfect results.</summary>

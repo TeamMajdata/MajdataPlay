@@ -255,6 +255,23 @@ LitMotion releases its update buffers and curve allocators on assembly reload an
 Scene teardown can clear motions while keeping the cached storage available for reuse. Rerun the
 leak check when changing the Git revision, even if the package version shown by Unity stays the same.
 
+## Gameplay recording regression
+
+Run the PlayMode filter `MajdataPlay.Tests.Game.Notes.PlayMode.PlaybackRecordingTests` to play a
+synthetic three-note chart with both settings of `InputTimestampJudge`. The same tap arrives at
+1.0625 s with a mapped press time of 1.0078125 s. The test also drives a hold and a break, captures
+all 65 frames and sends the score through an in-memory SDK handler. It checks 9 DX points with
+timestamp judgment and 7 with frame judgment.
+
+To check the web player, set `MAJ_EXPORT_PLAYBACK_FIXTURE=1` for that test process. In each test's
+XML output copy the JSON after `PLAYBACK_INPUT ` to `record.json`. Put the text after
+`PLAYBACK_FUMEN ` in `&inote_5=` of a local `maidata.txt` with `&first=0`. The exported recording
+contains no score or grade data. Run the following in MajdataView-js.
+
+```sh
+pnpm replay:check --chart maidata.txt --level 4 --record record.json
+```
+
 ## Limitations
 
 - The suite runs in the Windows (or host) Editor. Branches under `UNITY_ANDROID`, `UNITY_IOS`,

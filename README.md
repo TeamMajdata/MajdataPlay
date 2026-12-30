@@ -44,6 +44,10 @@ MajdataPlay is a Unity project. Do not open or build it with dotnet, Visual Stud
 
 [Stable](https://github.com/TeamMajdata/MajdataPlay/releases/latest) | [Nightly](https://github.com/TeamMajdata/MajdataPlay/releases/tag/nightly)
 
+For OpenHarmony, download the `MajdataPlay-OpenHarmony-*.arm64-v8a.zip` asset
+from Nightly and extract the HAP before installing it. Some devices may reject
+the [development signature](Tools/Tuanjie/README.md#signing).
+
 ## Reporting Problems
 
 Feel free if you wanna participate in coding or testing!!

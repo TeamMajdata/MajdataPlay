@@ -41,11 +41,24 @@ unless a case explicitly keeps it open.
 | Picker already open | Leave the folder picker open, press Home, and activate a shortcut again. Cancel the active picker, then cancel any pending request and repeat folder. | Only one picker is active at a time; the existing Unity activity remains alive and cancellation does not leave import permanently blocked. |
 | Ordinary app icon | Cancel a shortcut picker, press Home, and tap the ordinary app icon; repeat after both shortcut types. | The existing player returns without another import picker or restart. |
 | Existing pinned shortcuts after upgrade | Pin both shortcuts before installing the fixed APK as an upgrade, then repeat cold and Home cases using those existing icons. | Both pinned shortcuts use the corrected routing and preserve the warm Unity activity. Do not uninstall or clear app data between versions. |
+| Icons | Long-press the app icon in light and dark mode, then pin both shortcuts. Repeat on Android 7.1, which has no adaptive icons. | The archive shortcut shows a zipped file and the folder shortcut a folder with an arrow, both blue on a light background and not cropped. |
 | Task removal and process death | Separately remove the app task from Recents or stop the test app, then activate either shortcut. | A fresh player can start and handle the requested picker. An activity or process that Android already destroyed cannot be retained. |
 
 Home/backgrounding and swiping the app card away in Recents are different cases.
 Record which gesture reproduced a failure. A PID change alone can also indicate
 an independent OS process death; capture Android logs when diagnosing one.
+
+## Opening archives from other apps
+
+Opening a ZIP file sends `ACTION_VIEW` to `MajdataPlayActivity`. Use a disposable
+chart archive and check that the original file still exists after every case.
+
+| Case | Steps | Required result |
+| --- | --- | --- |
+| System file picker | Open a `.zip` from the system Files app, with the player closed and then with it running. | The chart is imported once in both cases and named after the archive. |
+| Other content providers | Open a `.zip` from a browser download notification, a chat app, or a third-party file manager. | The chart is imported even though the URI is not a Storage Access Framework document. |
+| Return through Recents | After a cold-start import, leave with Back, then reopen the player from Recents. | The archive is not imported a second time. |
+| Unreadable archive | Open a file that is not a valid ZIP but is offered as one. | The failure is logged and the player stays usable. |
 
 ## Optional ADB evidence
 

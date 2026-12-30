@@ -21,7 +21,8 @@ creates or reuses the named collection, that a colliding chart name is renamed
 instead of overwritten, that a queued directory follows the same rules while a
 queued chart folder imports as one chart, that entries without a chart file and
 track file import nothing, that a failed archive is reported without discarding
-the remaining queue, and that no extraction directory survives an import. An
+the remaining queue, that sources queued as temporary copies are deleted, and
+that no extraction directory survives an import. An
 opaque destination case also checks chart and collection creation, directory
 collisions, nested file copies, and preserved modification times without reopening
 the destination through the global filesystem facade. `OpaqueFileSystem.cs`
@@ -33,6 +34,6 @@ matches the production progress/cancellation boundary and records completed loca
 refreshes; each import flow must request exactly one local refresh. These tests
 verify the importer's control flow and file effects, not production scene
 switching, the implementation of `SongStorage.RefreshLocal`, production audio
-format configuration, Unity threading, Android SAF sources, the Android temp-file
-deletion, native archives or Player integration. Those require the corresponding
+format configuration, Unity threading, Android SAF sources, the OpenHarmony
+reception, native archives or Player integration. Those require the corresponding
 Unity and platform smoke checks.

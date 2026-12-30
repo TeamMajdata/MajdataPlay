@@ -8,6 +8,8 @@ using MajdataPlay.Tests.Game.Misc.Support;
 using System.IO;
 using System.Net;
 using System.Net.Http;
+using System.Runtime.InteropServices;
+using System.Threading;
 using MajdataPlay.Settings;
 using ManagedBass;
 using ManagedBass.Mix;
@@ -25,6 +27,9 @@ namespace MajdataPlay.Tests.Game.IO
     {
         /// <summary>The value of the global mixer field before any mixer is created.</summary>
         private const int NoMixer = -114514;
+
+        /// <summary>The BASS_DEVICE_REINIT flag, which ManagedBass does not name.</summary>
+        private const DeviceInitFlags Reinitialize = (DeviceInitFlags)128;
 
         /// <summary>The created objects.</summary>
         private TestObjects _objects = null!;
@@ -46,6 +51,15 @@ namespace MajdataPlay.Tests.Game.IO
 
         /// <summary>A decoding mixer standing in for the global mixer.</summary>
         private int _mixer;
+
+        /// <summary>Indicates that this test took exclusive control of the silent device.</summary>
+        private bool _ownsOutputGain;
+
+        /// <summary>The device keep-alive setting before the test installed its gain.</summary>
+        private bool _savedDeviceNonStop;
+
+        /// <summary>The global stream volume before the test installed its gain.</summary>
+        private int _savedStreamVolume;
 
         /// <summary>Initializes BASS on the silent device once for the fixture.</summary>
         [OneTimeSetUp]
@@ -81,6 +95,18 @@ namespace MajdataPlay.Tests.Game.IO
             PrivateMember.SetStaticField(typeof(AudioManager), "BassGlobalMixer", NoMixer);
             PrivateMember.SetStaticProperty(typeof(AudioManager), nameof(AudioManager.MixingMatrix), _savedMatrix);
             Bass.StreamFree(_mixer);
+            if (_ownsOutputGain)
+            {
+                // Free the device with its remaining syncs before the next test uses it.
+                if (Bass.CurrentDevice == Bass.NoSoundDevice)
+                {
+                    UnityMessages.Send(_manager, "OnDestroy");
+                }
+                Bass.DeviceNonStop = _savedDeviceNonStop;
+                Bass.GlobalStreamVolume = _savedStreamVolume;
+                BassTestSupport.InitNoSoundDevice();
+                _ownsOutputGain = false;
+            }
             if (ReferenceEquals(MajdataPlay.Majdata<AudioManager>.Instance, _manager))
             {
                 MajdataPlay.Majdata<AudioManager>.Free();
@@ -90,8 +116,39 @@ namespace MajdataPlay.Tests.Game.IO
             _settings.Dispose();
         }
 
+        /// <summary>Checks that the selected backend is the active one, except for the OpenHarmony engine when it is not running.</summary>
+        /// <param name="selected">The stored setting.</param>
+        /// <param name="active">The backend that has to play.</param>
+        [TestCase(SoundBackendOption.Unity, SoundBackendOption.Unity)]
+        [TestCase(SoundBackendOption.Wasapi, SoundBackendOption.Wasapi)]
+        [TestCase(SoundBackendOption.Asio, SoundBackendOption.Asio)]
+        [TestCase(SoundBackendOption.BassSimple, SoundBackendOption.BassSimple)]
+        [TestCase(SoundBackendOption.OHAudio, SoundBackendOption.Unity)]
+        public void ActiveBackend_ReplacesAnEngineThatIsNotRunning(SoundBackendOption selected, SoundBackendOption active)
+        {
+            _settings.SystemSettings.Audio.Backend = selected;
+
+            Assert.That(AudioManager.ActiveBackend, Is.EqualTo(active));
+            Assert.That(_settings.SystemSettings.Audio.Backend, Is.EqualTo(selected), "The setting must survive the fallback.");
+        }
+
+        /// <summary>Checks that command groups can be used on a backend that has none.</summary>
+        [Test]
+        public void BeginGroup_DoesNothingWithoutAnEngine()
+        {
+            _settings.SystemSettings.Audio.Backend = SoundBackendOption.BassSimple;
+
+            Assert.DoesNotThrow(() =>
+            {
+                using (AudioManager.BeginGroup())
+                using (AudioManager.BeginGroup())
+                {
+                }
+            });
+        }
+
 #if UNITY_STANDALONE
-        /// <summary>Checks the stereo routing generated for every supported speaker layout.</summary>
+        /// <summary>Checks the stereo routing for every named speaker layout, and that other layouts play on the first two channels only.</summary>
         /// <param name="channels">The output channel count.</param>
         [TestCase(1)]
         [TestCase(2)]
@@ -100,6 +157,7 @@ namespace MajdataPlay.Tests.Game.IO
         [TestCase(5)]
         [TestCase(6)]
         [TestCase(8)]
+        [TestCase(10)]
         public void MixingMatrix_RoutesStereoToEachLayout(int channels)
         {
             var volumes = _settings.SystemSettings.Audio.Channel;
@@ -113,39 +171,48 @@ namespace MajdataPlay.Tests.Game.IO
 
             var expected = channels switch
             {
+                1 => new float[,] { { 0.5f, 0.5f } },
                 2 => new float[,] { { 0.9f, 0f }, { 0f, 0.9f } },
-                3 => new float[,] { { 0.9f, 0f }, { 0.4f, 0.4f }, { 0f, 0.9f } },
+                3 => new float[,] { { 0.9f, 0f }, { 0f, 0.9f }, { 0.4f, 0.4f } },
                 4 => new float[,] { { 0.9f, 0f }, { 0f, 0.9f }, { 0.6f, 0f }, { 0f, 0.6f } },
                 6 => new float[,] { { 0.9f, 0f }, { 0f, 0.9f }, { 0.8f, 0f }, { 0f, 0.8f }, { 0.7f, 0f }, { 0f, 0.7f } },
                 8 => new float[,] { { 0.9f, 0f }, { 0f, 0.9f }, { 0.8f, 0f }, { 0f, 0.8f }, { 0.7f, 0f }, { 0f, 0.7f }, { 0.6f, 0f }, { 0f, 0.6f } },
-                _ => new float[,] { { 0.5f, 0.5f } },
+                _ => new float[channels, 2],
             };
+            if (channels is 5 or 10)
+            {
+                expected[0, 0] = 0.9f;
+                expected[1, 1] = 0.9f;
+            }
             Assert.That(matrix, Is.EqualTo(expected));
         }
 #endif
 
-        /// <summary>Checks that forced mono sends both inputs equally to every speaker.</summary>
+        /// <summary>Checks that forced mono sends both inputs equally to every audible speaker.</summary>
         /// <param name="channels">The output channel count.</param>
-        /// <param name="rows">The expected number of matrix rows.</param>
+        /// <param name="audibleRows">The number of leading channels that play.</param>
         [TestCase(1, 1)]
         [TestCase(2, 2)]
         [TestCase(3, 3)]
         [TestCase(4, 4)]
-        [TestCase(5, 1)]
+        [TestCase(5, 2)]
         [TestCase(6, 6)]
         [TestCase(8, 8)]
-        public void MixingMatrix_ForceMono_UsesEqualWeights(int channels, int rows)
+        [TestCase(10, 2)]
+        public void MixingMatrix_ForceMono_UsesEqualWeights(int channels, int audibleRows)
         {
             _settings.SystemSettings.Audio.ForceMono = true;
 
             PrivateMember.InvokeStatic(typeof(AudioManager), "GenerateMixingMatrix", channels);
             var matrix = AudioManager.MixingMatrix;
 
-            Assert.That(matrix.GetLength(0), Is.EqualTo(rows));
+            Assert.That(matrix.GetLength(0), Is.EqualTo(channels));
             Assert.That(matrix.GetLength(1), Is.EqualTo(2));
-            foreach (var value in matrix)
+            for (var row = 0; row < channels; row++)
             {
-                Assert.That(value, Is.EqualTo(0.5f));
+                var expected = row < audibleRows ? 0.5f : 0f;
+                Assert.That(matrix[row, 0], Is.EqualTo(expected));
+                Assert.That(matrix[row, 1], Is.EqualTo(expected));
             }
         }
 
@@ -394,6 +461,77 @@ namespace MajdataPlay.Tests.Game.IO
             Assert.DoesNotThrow(() => PrivateMember.Invoke(_manager, "OnAppPause", null, true));
         }
 
+        /// <summary>Checks that the playback volume still applies after every format change of the device, which frees the effect.</summary>
+        /// <param name="volume">The requested master volume, including mute.</param>
+        [TestCase(0.3f)]
+        [TestCase(0f)]
+        public void OutputFormatChange_KeepsThePlaybackVolume(float volume)
+        {
+            using var music = PlayMusicWithOutputGain(volume, out var expectedPeak);
+            Assert.That(MeasureOutputPeak(), Is.EqualTo(expectedPeak).Within(0.005f), "before the first change");
+
+            for (var i = 0; i < 6; i++)
+            {
+                var sampleRate = ChangeOutputFormat();
+                Assert.That(MeasureOutputPeak(), Is.EqualTo(expectedPeak).Within(0.005f), $"change {i} to {sampleRate} Hz");
+            }
+        }
+
+        /// <summary>Checks that a failed replacement protects playing streams and retries without scaling sources twice.</summary>
+        /// <param name="volume">The requested master volume, including mute.</param>
+        [TestCase(0.3f)]
+        [TestCase(0f)]
+        public void OutputGain_RebuildFailureProtectsPlaybackAndRetries(float volume)
+        {
+            using var music = PlayMusicWithOutputGain(volume, out var expectedPeak);
+            Assert.That(MeasureOutputPeak(), Is.EqualTo(expectedPeak).Within(0.005f));
+
+            FailOutputGainReplacement();
+
+            Assert.That(AudioManager.BassSourceGain, Is.EqualTo(1f), "new sources must not apply the master gain twice");
+            // BASS rounds the stream gain back to integer units when queried.
+            Assert.That(Bass.GlobalStreamVolume, Is.EqualTo((int)(volume * 10000)).Within(1));
+            // BASS ramps changes to the stream volume over the first block.
+            var tolerance = volume == 0f ? 0f : 0.005f;
+            var settled = SpinWait.SpinUntil(() => Math.Abs(MeasureOutputPeak() - expectedPeak) <= tolerance, 1000);
+            Assert.That(settled, Is.True, "the playing track must keep its volume while the effect is unavailable");
+
+            music.SetVolume(1f);
+            UnityMessages.Send(_manager, "Update");
+            Assert.That(Bass.GlobalStreamVolume, Is.EqualTo(10000), "the new output effect must take over");
+            Assert.That(MeasureOutputPeak(), Is.EqualTo(expectedPeak).Within(0.005f));
+            _settings.UserSettings.Volume.Global = 0.6f;
+            _manager.ReadVolumeFromSettings();
+            Assert.That(MeasureOutputPeak(), Is.EqualTo(0.3f).Within(0.005f));
+        }
+
+        /// <summary>Checks that recovering in the background respects the pause mute until the app resumes.</summary>
+        [Test]
+        public void OutputGain_RecoveryWhilePausedStaysMutedUntilResume()
+        {
+            using var music = PlayMusicWithOutputGain(0.3f, out var expectedPeak);
+            var savedMusicVolume = Bass.GlobalMusicVolume;
+            var savedSampleVolume = Bass.GlobalSampleVolume;
+            try
+            {
+                PrivateMember.InvokeStatic(typeof(AudioManager), "SetBassOutputPaused", true);
+                FailOutputGainReplacement();
+                Assert.That(Bass.GlobalStreamVolume, Is.Zero);
+
+                ChangeOutputFormat();
+                Assert.That(Bass.GlobalStreamVolume, Is.Zero);
+                Assert.That(MeasureOutputPeak(), Is.Zero);
+
+                PrivateMember.InvokeStatic(typeof(AudioManager), "SetBassOutputPaused", false);
+                Assert.That(MeasureOutputPeak(), Is.EqualTo(expectedPeak).Within(0.005f));
+            }
+            finally
+            {
+                Bass.GlobalMusicVolume = savedMusicVolume;
+                Bass.GlobalSampleVolume = savedSampleVolume;
+            }
+        }
+
         /// <summary>Checks that Awake registers the manager as the singleton.</summary>
         [Test]
         public void Awake_RegistersSingleton()
@@ -403,29 +541,26 @@ namespace MajdataPlay.Tests.Game.IO
             Assert.That(MajdataPlay.Majdata<AudioManager>.Instance, Is.SameAs(_manager));
         }
 
-        /// <summary>Checks that destruction with a BASS backend disposes every sample and frees BASS.</summary>
-        [Test]
-        public void OnDestroy_BassBackend_DisposesSamplesAndFreesBass()
+        /// <summary>Checks that destruction with a BASS backend disposes every sample, frees BASS and does not restore the output gain.</summary>
+        /// <param name="pending">Whether the manager is waiting to restore the output effect.</param>
+        [TestCase(false)]
+        [TestCase(true)]
+        public void OnDestroy_BassBackend_DisposesSamplesAndFreesBass(bool pending)
         {
             var tap = AddSample("tap.wav", SFXSampleType.Tap);
             _samples.Add(null!);
-            _settings.SystemSettings.Audio.Backend = SoundBackendOption.BassSimple;
-            try
+            InstallOutputGain();
+            if (pending)
             {
-                UnityMessages.Send(_manager, "OnDestroy");
+                FailOutputGainReplacement();
+            }
+            UnityMessages.Send(_manager, "OnDestroy");
 
-                Assert.That(tap.Disposals, Is.EqualTo(1));
-                Assert.That(PrivateMember.GetStaticField<int>(typeof(AudioManager), "s_bassDeviceOutputStream"), Is.EqualTo(0));
-            }
-            finally
-            {
-                if (BassTestSupport.OwnsDevice)
-                {
-                    BassTestSupport.FreeNoSoundDevice();
-                    BassTestSupport.InitNoSoundDevice();
-                    _mixer = BassMix.CreateMixerStream(BassTestSupport.SampleRate, 2, BassFlags.MixerNonStop | BassFlags.Decode | BassFlags.Float);
-                }
-            }
+            Assert.That(tap.Disposals, Is.EqualTo(1));
+            Assert.That(PrivateMember.GetStaticField<int>(typeof(AudioManager), "s_bassDeviceOutputStream"), Is.EqualTo(0));
+            Assert.That(PrivateMember.GetStaticField<BassOutputGain?>(typeof(AudioManager), "s_bassOutputGain"), Is.Null);
+            Assert.That(PrivateMember.GetStaticField<bool>(typeof(AudioManager), "s_outputGainPending"), Is.False);
+            Assert.That(Bass.GlobalStreamVolume, Is.EqualTo(10000));
         }
 
         /// <summary>Checks that destruction with the Unity backend leaves the samples alone.</summary>
@@ -438,6 +573,113 @@ namespace MajdataPlay.Tests.Game.IO
             UnityMessages.Send(_manager, "OnDestroy");
 
             Assert.That(tap.Disposals, Is.EqualTo(0));
+        }
+
+        /// <summary>Plays a sine on the silent device at a playback volume below one.</summary>
+        /// <param name="volume">The master volume to apply to the test signal.</param>
+        /// <param name="expectedPeak">The peak after applying the master volume.</param>
+        /// <returns>The playing test signal.</returns>
+        private AudioSampleWrap PlayMusicWithOutputGain(float volume, out float expectedPeak)
+        {
+            const float Amplitude = 0.5f;
+            expectedPeak = Amplitude * volume;
+            _settings.UserSettings.Volume.Global = volume;
+            InstallOutputGain();
+            var file = _temporary.Directory.CreateFile("music.wav");
+            file.WriteAllBytes(BassTestSupport.CreateSineWave(2, BassTestSupport.SampleRate * 20, Amplitude));
+            var music = _manager.LoadMusic(file.Location, false);
+            music.Play();
+            return music;
+        }
+
+        /// <summary>Applies the playback volume to the silent device like the BassSimple backend.</summary>
+        private void InstallOutputGain()
+        {
+            if (!BassTestSupport.OwnsDevice || Bass.CurrentDevice != Bass.NoSoundDevice)
+            {
+                Assert.Ignore("This test must own the silent device to reinitialize or free it.");
+            }
+            _savedDeviceNonStop = Bass.DeviceNonStop;
+            _savedStreamVolume = Bass.GlobalStreamVolume;
+            _ownsOutputGain = true;
+            Bass.DeviceNonStop = true;
+            Bass.GlobalStreamVolume = 10000;
+            _settings.SystemSettings.Audio.Backend = SoundBackendOption.BassSimple;
+            PrivateMember.InvokeStatic(typeof(AudioManager), "ConfigureBassOutputGain", SoundBackendOption.BassSimple);
+        }
+
+        /// <summary>Substitutes a valid sample channel that BASS cannot attach effects to for one refresh.</summary>
+        private void FailOutputGainReplacement()
+        {
+            var manager = typeof(AudioManager);
+            var output = PrivateMember.GetStaticField<int>(manager, "s_bassDeviceOutputStream");
+            var sample = Bass.CreateSample(2048, BassTestSupport.SampleRate, 1, 1, BassFlags.Default);
+            Assert.That(sample, Is.Not.Zero, Bass.LastError.ToString());
+            try
+            {
+                var channel = Bass.SampleGetChannel(sample);
+                Assert.That(Bass.ChannelGetInfo(channel, out _), Is.True, Bass.LastError.ToString());
+                PrivateMember.GetStaticField<BassOutputGain>(manager, "s_bassOutputGain").Dispose();
+                PrivateMember.SetStaticField(manager, "s_bassDeviceOutputStream", channel);
+                _manager.ReadVolumeFromSettings();
+            }
+            finally
+            {
+                PrivateMember.SetStaticField(manager, "s_bassDeviceOutputStream", output);
+                Bass.SampleFree(sample);
+            }
+        }
+
+        /// <summary>Switches the silent device to a different rate and waits for the replacement effect.</summary>
+        /// <returns>The new device sample rate in Hz.</returns>
+        private static int ChangeOutputFormat()
+        {
+            var sampleRate = Bass.Info.SampleRate == 48000 ? BassTestSupport.SampleRate : 48000;
+            var stream = PrivateMember.GetStaticField<int>(typeof(AudioManager), "s_bassDeviceOutputStream");
+            Assert.That(Bass.Init(Bass.NoSoundDevice, sampleRate, Reinitialize), Is.True, Bass.LastError.ToString());
+            var isFreed = SpinWait.SpinUntil(() => !Bass.ChannelGetInfo(stream, out _), 5000);
+            Assert.That(isFreed, Is.True, "BASS must free the output stream");
+
+            var restored = SpinWait.SpinUntil(() =>
+            {
+                var gain = PrivateMember.GetStaticField<BassOutputGain?>(typeof(AudioManager), "s_bassOutputGain");
+                if (gain is null)
+                {
+                    return false;
+                }
+                var replacement = PrivateMember.GetField<int>(gain, "_channel");
+                return Bass.ChannelGetInfo(replacement, out var info) && info.Frequency == sampleRate;
+            }, 1000);
+            Assert.That(restored, Is.True, $"the gain must move to the {sampleRate} Hz stream");
+            return sampleRate;
+        }
+
+        /// <summary>Measures the peak behind all effects of the silent device over at least a tenth of a second.</summary>
+        /// <returns>The largest absolute sample in the measured output.</returns>
+        private static float MeasureOutputPeak()
+        {
+            const int SampleCount = 9600;
+            var peak = 0f;
+            var count = 0;
+            var block = new float[SampleCount];
+            DSPProcedure procedure = (_, _, buffer, length, _) =>
+            {
+                var samples = Math.Min(length / sizeof(float), block.Length);
+                Marshal.Copy(buffer, block, 0, samples);
+                for (var i = 0; i < samples; i++)
+                {
+                    peak = Math.Max(peak, Math.Abs(block[i]));
+                }
+                Interlocked.Add(ref count, samples);
+            };
+            var output = Bass.CreateStream(0, 0, BassFlags.Default, StreamProcedureType.Device);
+            var dsp = Bass.ChannelSetDSP(output, procedure, IntPtr.Zero, int.MinValue);
+            Assert.That(dsp, Is.Not.Zero, Bass.LastError.ToString());
+            var isMeasured = SpinWait.SpinUntil(() => Volatile.Read(ref count) >= SampleCount, 5000);
+            Bass.ChannelRemoveDSP(output, dsp);
+            GC.KeepAlive(procedure);
+            Assert.That(isMeasured, Is.True, "the device must play");
+            return peak;
         }
 
         /// <summary>Adds a fake sound effect to the manager.</summary>

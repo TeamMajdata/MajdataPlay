@@ -138,11 +138,15 @@ real4 unity_SpecCube1_HDR;
 float4 unity_SpecCube0_BoxMax;          // w contains the blend distance
 float4 unity_SpecCube0_BoxMin;          // w contains the lerp value
 float4 unity_SpecCube0_ProbePosition;   // w is set to 1 for box projection
+#if UNITY_VERSION >= 202310 // 2022.3 引擎没有该内置字段；多余的声明可能使 Shader 失去 SRP Batcher 兼容性
 float4 unity_SpecCube0_Rotation;
+#endif
 float4 unity_SpecCube1_BoxMax;          // w contains the blend distance
 float4 unity_SpecCube1_BoxMin;          // w contains the sign of (SpecCube0.importance - SpecCube1.importance)
 float4 unity_SpecCube1_ProbePosition;   // w is set to 1 for box projection
+#if UNITY_VERSION >= 202310
 float4 unity_SpecCube1_Rotation;
+#endif
 
 // Lightmap block feature
 float4 unity_LightmapST;

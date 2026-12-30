@@ -3,6 +3,7 @@ using System;
 using MajdataPlay.Collections;
 using Sdk = MajdataNet.Client.Models;
 using MajdataPlay.Scenes.Game;
+using MajdataPlay.Settings;
 using MajdataPlay.Tests.Game.Misc.Support;
 using NUnit.Framework;
 
@@ -110,6 +111,7 @@ namespace MajdataPlay.Tests.Game.Misc.Base
             var before = DateTime.Now;
 
             var score = MaiScore.CreateFromResult(in result, ChartLevel.Expert);
+            var request = score.ToOnlineScore(Guid.NewGuid());
 
             Assert.That(score.LevelHash, Is.EqualTo("hash-a:3"));
             Assert.That(score.PlayCount, Is.EqualTo(0));
@@ -117,10 +119,32 @@ namespace MajdataPlay.Tests.Game.Misc.Base
             Assert.That(score.DXScore, Is.EqualTo(900));
             Assert.That(score.TotalDXScore, Is.EqualTo(1000));
             Assert.That(score.JudgeDetail, Is.SameAs(JudgeDetail.Empty));
+            Assert.That(request.Detail, Is.Not.Null);
+            Assert.That(request.JudgeStyle, Is.Null);
             Assert.That(score.Fast, Is.EqualTo(3));
             Assert.That(score.Late, Is.EqualTo(4));
             Assert.That(score.ComboState, Is.EqualTo(ComboState.FC));
             Assert.That(score.Timestamp, Is.GreaterThanOrEqualTo(before));
+        }
+
+        /// <summary>Checks that a known style can be sent independently of judgment counts on both routes.</summary>
+        /// <param name="style">The style used for the play.</param>
+        /// <param name="expected">The matching SDK style.</param>
+        [TestCase(JudgeStyleOption.DEFAULT, Sdk.JudgeStyle.Default)]
+        [TestCase(JudgeStyleOption.MAJI, Sdk.JudgeStyle.Maji)]
+        [TestCase(JudgeStyleOption.GACHI, Sdk.JudgeStyle.Gachi)]
+        [TestCase(JudgeStyleOption.GORI, Sdk.JudgeStyle.Gori)]
+        public void MaiScore_JudgeStyleDoesNotRequireCounts(JudgeStyleOption style, Sdk.JudgeStyle expected)
+        {
+            var result = new GameResult { SongDetail = new FakeSongDetail("hash"), JudgeStyle = style };
+            var score = MaiScore.CreateFromResult(result, ChartLevel.Master);
+            var current = score.ToOnlineScore(Guid.NewGuid());
+            var legacy = score.ToLegacyScore("hash", ChartLevel.Master);
+
+            Assert.That(current.JudgeStyle, Is.EqualTo(expected));
+            Assert.That(legacy.JudgeStyle, Is.EqualTo(expected));
+            Assert.That(current.Detail, Is.Null);
+            Assert.That(legacy.Detail, Is.Null);
         }
 
         /// <summary>Checks that every wire value still maps to the corresponding game value by number.</summary>

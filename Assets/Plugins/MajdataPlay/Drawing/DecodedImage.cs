@@ -1,7 +1,6 @@
 using SkiaSharp;
 using System;
 using System.Buffers;
-using System.Runtime.InteropServices;
 using Unity.Collections;
 using Unity.Collections.LowLevel.Unsafe;
 using UnityEngine;
@@ -68,8 +67,11 @@ namespace MajdataPlay.Drawing
                 }
                 if (!_hasPixelView)
                 {
-                    var span = MemoryMarshal.Cast<byte, Color32>(_bitmap.GetPixelSpan());
-                    _pixels = NativeArrayUnsafeUtility.ConvertExistingDataToNativeArray(span, Allocator.None);
+                    unsafe
+                    {
+                        _pixels = NativeArrayUnsafeUtility.ConvertExistingDataToNativeArray<Color32>(
+                            _bitmap.GetPixels().ToPointer(), _bitmap.ByteCount / sizeof(Color32), Allocator.None);
+                    }
 #if ENABLE_UNITY_COLLECTIONS_CHECKS
                     _safety = AtomicSafetyHandle.Create();
                     NativeArrayUnsafeUtility.SetAtomicSafetyHandle(ref _pixels, _safety);

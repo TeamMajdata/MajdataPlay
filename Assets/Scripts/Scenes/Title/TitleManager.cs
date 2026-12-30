@@ -358,7 +358,7 @@ namespace MajdataPlay.Scenes.Title
                     return;
                 }
             }
-#if UNITY_ANDROID || UNITY_IOS
+#if UNITY_ANDROID || UNITY_IOS || UNITY_OPENHARMONY
             for (var i = 0; i < UiInputSource.SensorCount; i++)
             {
                 if (frame.GetState((SensorArea)i).ReleasedThisFrame)

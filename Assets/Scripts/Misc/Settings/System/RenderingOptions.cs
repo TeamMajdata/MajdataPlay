@@ -88,7 +88,7 @@ namespace MajdataPlay.Settings
             set => _fpsLimit = Math.Max(-1, value);
         }
 
-#if (UNITY_ANDROID || UNITY_IOS) && !UNITY_EDITOR
+#if (UNITY_ANDROID || UNITY_IOS || UNITY_OPENHARMONY) && !UNITY_EDITOR
         [HideInSettingUI]
 #endif
         [OptionEnumerator(typeof(EngineBooleanSettingEnumerator))]
@@ -312,10 +312,12 @@ namespace MajdataPlay.Settings
 
         public bool MainScreenTransform { get; set; } = SettingDefaults.Rendering.MainScreenTransform;
 
+        /// <summary>Gets or sets the scale of the main display.</summary>
         [Step("0.01")]
         [Range("0.05", "1.5")]
         public float MainScreenScale { get; set; } = SettingDefaults.Rendering.MainScreenScale;
 
+        /// <summary>Gets or sets the vertical offset of the main display.</summary>
         [Step("0.01")]
         [Range("-1", "1")]
         public float MainScreenOffset { get; set; } = SettingDefaults.Rendering.MainScreenOffset;

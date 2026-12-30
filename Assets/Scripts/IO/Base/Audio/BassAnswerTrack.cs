@@ -1,3 +1,4 @@
+#if !UNITY_OPENHARMONY || UNITY_EDITOR
 using MajdataPlay.Diagnostics;
 using System;
 
@@ -38,3 +39,4 @@ namespace MajdataPlay.IO
         }
     }
 }
+#endif

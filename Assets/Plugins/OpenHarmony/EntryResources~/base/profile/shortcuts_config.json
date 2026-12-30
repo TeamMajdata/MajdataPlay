@@ -1,0 +1,34 @@
+{
+  "shortcuts": [
+    {
+      "shortcutId": "import_archive",
+      "label": "$string:shortcut_import_archive",
+      "icon": "$media:shortcut_import_archive",
+      "wants": [
+        {
+          "bundleName": "net.majdata.majdataplay",
+          "moduleName": "entry",
+          "abilityName": "TuanjiePlayerAbility",
+          "parameters": {
+            "majdataImport": "archive"
+          }
+        }
+      ]
+    },
+    {
+      "shortcutId": "import_folder",
+      "label": "$string:shortcut_import_folder",
+      "icon": "$media:shortcut_import_folder",
+      "wants": [
+        {
+          "bundleName": "net.majdata.majdataplay",
+          "moduleName": "entry",
+          "abilityName": "TuanjiePlayerAbility",
+          "parameters": {
+            "majdataImport": "folder"
+          }
+        }
+      ]
+    }
+  ]
+}

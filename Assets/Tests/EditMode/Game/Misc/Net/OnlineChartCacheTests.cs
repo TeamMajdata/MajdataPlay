@@ -865,6 +865,63 @@ namespace MajdataPlay.Tests.Game.Misc.Net
         }
 
         /// <summary>
+        /// Checks that a sync point of a version that cached no coauthor names is ignored until the next full read, even
+        /// when changes are applied in between, and that later sessions keep the new sync point.
+        /// </summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator GetSyncPoint_OldMetadataVersionRequiresOneFullSync()
+        {
+            return UniTask.ToCoroutine(async () =>
+            {
+                var first = new DateTime(2026, 11, 1, 0, 0, 0, DateTimeKind.Utc);
+                await _cache.SyncAsync(_endpoint, new[] { Chart("chart") }, null, first);
+                MajDatabase.Runtime.Write(connection => connection.Execute("ALTER TABLE OnlineChartChangeQueries DROP COLUMN MetadataVersion"));
+
+                var upgraded = new OnlineChartCache(ObjectStore.Shared, true);
+                Assert.That(upgraded.GetSyncPoint(_endpoint), Is.Null);
+                await upgraded.ApplyChangesAsync(_endpoint, Changes(first.AddDays(1)), new Dictionary<string, ChartInfo>());
+                Assert.That(upgraded.GetSyncPoint(_endpoint), Is.Null);
+
+                await upgraded.SyncAsync(_endpoint, new[] { Chart("chart") }, null, first.AddDays(2));
+                var nextSession = new OnlineChartCache(ObjectStore.Shared, true);
+                Assert.That(nextSession.GetSyncPoint(_endpoint)!.Value.ChangesTo, Is.EqualTo(first.AddDays(2)));
+            });
+        }
+
+        /// <summary>
+        /// Checks that metadata without info, from a failed info request or a recommendation, keeps the recorded coauthor
+        /// names, while info reporting no coauthors clears them.
+        /// </summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator CoauthorNames_AreKeptUntilInfoReplacesThem()
+        {
+            return UniTask.ToCoroutine(async () =>
+            {
+                var id = Guid.NewGuid().ToString();
+                var infos = Info(id, null, null);
+                var credited = Chart(id);
+                credited.CoauthorNames = new[] { "xmmcg7" };
+                await _cache.SyncAsync(_endpoint, new[] { credited }, infos);
+
+                var withoutInfo = Chart(id);
+                await _cache.SyncAsync(_endpoint, new[] { withoutInfo }, null);
+                Assert.That(withoutInfo.CoauthorNames, Is.EqualTo(new[] { "xmmcg7" }));
+
+                var recommended = Chart(id);
+                recommended.Title = "Renamed";
+                _cache.GetOrCreateRecord(_endpoint, recommended);
+                var kept = (await _cache.LoadListedAsync(_endpoint, infos)).Single().Detail;
+                Assert.That(kept.Title, Is.EqualTo("Renamed"));
+                Assert.That(kept.CoauthorNames, Is.EqualTo(new[] { "xmmcg7" }));
+
+                await _cache.SyncAsync(_endpoint, new[] { Chart(id) }, infos);
+                Assert.That((await _cache.LoadListedAsync(_endpoint, infos)).Single().Detail.CoauthorNames, Is.Empty);
+            });
+        }
+
+        /// <summary>
         /// Checks that the rows an earlier version kept after the server deleted a chart, marking them in the table, are
         /// removed when the table is scanned, so the objects of those charts are released, while the other rows are kept.
         /// </summary>

@@ -62,8 +62,8 @@ namespace MajdataPlay.Drawing
         }
 
         /// <summary>
-        /// Decodes an image into a texture. Decoding, conversion and mipmap generation run on a worker thread (the
-        /// calling one when it already is a worker); only the texture creation and upload run on the main thread.
+        /// Decodes an image into a texture. Decoding runs on a worker thread (the calling one when it already is a worker)
+        /// and mipmap generation on a job worker; only the texture creation and upload run on the main thread.
         /// </summary>
         /// <param name="dataMemory">The encoded image bytes; they must stay valid until the task completes.</param>
         /// <param name="markNonReadable">Whether to release the texture's CPU copy after upload.</param>
@@ -81,22 +81,41 @@ namespace MajdataPlay.Drawing
                                                                 bool generateMipmaps,
                                                                 CancellationToken token = default)
         {
+            var texture = await LoadAsync(dataMemory, markNonReadable, generateMipmaps, token)
+                .ConfigureAwait(UniTaskContinuationContext.MainThread);
+            await UniTask.SwitchToMainThread();
+
+            return texture;
+        }
+
+        /// <summary>
+        /// Implements <see cref="LoadFromMemoryAsync(ReadOnlyMemory{byte}, bool, bool, CancellationToken)"/> as a
+        /// <see cref="UniTask{T}"/>, so that a worker awaiting it with <see cref="UniTaskContinuationContext.MainThread"/>
+        /// continues right after the upload. Awaiting a <see cref="Task{T}"/> would return to the thread pool and cost
+        /// another frame to switch back.
+        /// </summary>
+        /// <param name="dataMemory">The encoded image bytes; they must stay valid until the task completes.</param>
+        /// <param name="markNonReadable">Whether to release the texture's CPU copy after upload.</param>
+        /// <param name="generateMipmaps">Whether to build a full box-filtered mipmap chain and use trilinear filtering.</param>
+        /// <param name="token">Cancels the load before decoding or before switching back to the main thread.</param>
+        /// <returns>A task returning the uploaded texture.</returns>
+        /// <exception cref="ArgumentException">The bytes are empty, not a supported image or corrupt.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">The image does not fit in one buffer.</exception>
+        /// <exception cref="OperationCanceledException"><paramref name="token"/> was canceled.</exception>
+        internal static async UniTask<Texture2D> LoadAsync(ReadOnlyMemory<byte> dataMemory,
+                                                           bool markNonReadable,
+                                                           bool generateMipmaps,
+                                                           CancellationToken token)
+        {
             if (PlayerLoopHelper.IsMainThread)
             {
                 await UniTask.SwitchToThreadPool();
             }
             token.ThrowIfCancellationRequested();
-            var textureData = TextureData.Decode(dataMemory.Span, generateMipmaps);
-            try
-            {
-                await UniTask.SwitchToMainThread(token);
+            using var textureData = TextureData.Decode(dataMemory.Span, generateMipmaps);
+            await UniTask.SwitchToMainThread(token);
 
-                return textureData.ToTexture2D(markNonReadable);
-            }
-            finally
-            {
-                textureData.Dispose();
-            }
+            return await textureData.ToTexture2DAsync(markNonReadable);
         }
     }
 }

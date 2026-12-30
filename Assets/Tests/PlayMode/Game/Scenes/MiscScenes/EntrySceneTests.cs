@@ -1,7 +1,9 @@
+using Sdk = MajdataNet.Client.Models;
 using UserProfile = MajdataNet.Client.Models.UserProfile;
 using System;
 using System.Collections;
 using LitMotion;
+using MajdataPlay.Behaviours.UI;
 using MajdataPlay.IO;
 using MajdataPlay.Net;
 using MajdataPlay.Net.Models;
@@ -268,8 +270,17 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.MiscScenes
             var qr = CreateRect("QR", login.transform);
             qr.AddComponent<RawImage>();
             PrivateMember.SetField(login, "_qrCodeComponent", qr);
-            PrivateMember.SetField(login, "_usernameInput", CreateInputField("User", login.transform));
-            PrivateMember.SetField(login, "_passwordInput", CreateInputField("Password", login.transform));
+            PrivateMember.SetField(login, "_sceneTitle", CreateText("Title", login.transform));
+            PrivateMember.SetField(login, "_qrCodeLoading", CreateRect("LoadingQR", login.transform));
+            PrivateMember.SetField(login, "_qrCodeErrorIcon", CreateRect("ErrorQR", login.transform));
+            var username = CreateInputField("User", login.transform);
+            var password = CreateInputField("Password", login.transform);
+            PrivateMember.SetField(login, "_usernameInput", username);
+            PrivateMember.SetField(login, "_passwordInput", password);
+            PrivateMember.SetField(login, "_usernameComponent", username.gameObject);
+            PrivateMember.SetField(login, "_passwordComponent", password.gameObject);
+            PrivateMember.SetField(login, "_button4", CreateRect("LoginButton", login.transform).AddComponent<ButtonAnimation>());
+            PrivateMember.SetField(login, "_button5", CreateRect("GuestButton", login.transform).AddComponent<ButtonAnimation>());
             PrivateMember.SetField(login, "_usernameClearButton", CreateRect("UserClear", login.transform));
             PrivateMember.SetField(login, "_passwordClearButton", CreateRect("PasswordClear", login.transform));
             PrivateMember.SetField(login, "_hintText", CreateText("Hint", login.transform));
@@ -296,19 +307,128 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.MiscScenes
             Assert.That(PrivateMember.GetField<ApiEndpoint[]>(login, "_enabledEndpoints"), Is.Empty);
         }
 
+        /// <summary>Routes sign-in requests to a test server that waits for an explicit rejection.</summary>
+        /// <param name="enableQr">Whether the cabinet is registered for QR sign-in.</param>
+        /// <returns>The handler controlling the sign-in response.</returns>
+        private LoginStubHandler SetUpLoginServer(bool enableQr = false)
+        {
+            var handler = new LoginStubHandler();
+            var previous = MajEnv.Online;
+            var sessions = new OnlineSessions(_ => handler);
+            PrivateMember.SetStaticProperty(typeof(MajEnv), nameof(MajEnv.Online), sessions);
+            AddCleanup(() =>
+            {
+                sessions.Dispose();
+                PrivateMember.SetStaticProperty(typeof(MajEnv), nameof(MajEnv.Online), previous);
+            });
+            var endpoint = new ApiEndpoint
+            {
+                Name = "Test",
+                Url = new Uri("https://login.invalid/api/"),
+                Username = "player",
+                Password = "test"
+            };
+            var machine = sessions.GetContext(endpoint).Machine;
+            machine.IsSupported = enableQr;
+            machine.IsRegistered = enableQr;
+            PrivateMember.SetStaticProperty(typeof(MajEnv), nameof(MajEnv.ApiEndpoints), new[] { endpoint });
+            return handler;
+        }
+
+        /// <summary>Checks that both animations stay enabled while their visibility follows the input gate.</summary>
+        /// <param name="login">The live login form.</param>
+        /// <param name="visible">Whether the player can submit or skip this endpoint.</param>
+        private static void AssertLoginChoices(LoginManager login, bool visible)
+        {
+            var submit = PrivateMember.GetField<ButtonAnimation>(login, "_button4");
+            var guest = PrivateMember.GetField<ButtonAnimation>(login, "_button5");
+            Assert.That(submit.isActiveAndEnabled, Is.True, "Login must stay enabled to animate.");
+            Assert.That(guest.isActiveAndEnabled, Is.True, "Guest must stay enabled to animate.");
+            Assert.That(submit.Active, Is.EqualTo(visible), "Login");
+            Assert.That(guest.Active, Is.EqualTo(visible), "Guest");
+            Assert.That(PrivateMember.GetField<bool>(login, "_isReady"), Is.EqualTo(visible));
+        }
+
+        /// <summary>Checks that a password submission hides both buttons and a rejection allows a retry.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator Login_SubmitHidesBothButtonsUntilRejected()
+        {
+            var login = CreateLogin();
+            var server = SetUpLoginServer();
+            Activate(login);
+            yield return WaitUntil(() => PrivateMember.GetField<bool>(login, "_isReady"));
+            AssertLoginChoices(login, true);
+
+            InputSimulator.StepUntilButtonClickCompleted(ButtonZone.A4);
+            yield return WaitUntil(() => server.AccountRequests > 0);
+            Assert.That(server.AccountRequests, Is.EqualTo(1));
+            AssertLoginChoices(login, false);
+
+            InputSimulator.StepUntilSensorClickCompleted(SensorArea.A4);
+            yield return null;
+            InputSimulator.StepUntilButtonClickCompleted(ButtonZone.A5);
+            yield return null;
+            AssertLoginChoices(login, false);
+
+            server.Reject();
+            yield return WaitUntil(() => PrivateMember.GetField<bool>(login, "_isReady"));
+            AssertLoginChoices(login, true);
+            Assert.That(server.AccountRequests, Is.EqualTo(1));
+        }
+
+        /// <summary>Checks that only an approved QR poll hides the buttons and an expired grant restores them.</summary>
+        /// <returns>The test coroutine.</returns>
+        [UnityTest]
+        public IEnumerator Login_QrGrantHidesBothButtonsBeforeProfileConfirmation()
+        {
+            var login = CreateLogin();
+            var server = SetUpLoginServer(enableQr: true);
+            Activate(login);
+            var qr = PrivateMember.GetField<RawImage>(login, "_qrCodeRawImage");
+            yield return WaitUntil(() => qr.texture != null);
+            Assert.That(qr.texture, Is.Not.Null);
+            Objects.Track(qr.texture);
+
+            SetDeltaTime(3f);
+            yield return WaitUntil(() => server.Polls > 0);
+            Assert.That(server.Polls, Is.EqualTo(1));
+            yield return null;
+            AssertLoginChoices(login, true);
+
+            // The second poll grants access before this press completes its click delay.
+            InputSimulator.SetButton(ButtonZone.A4, true);
+            InputSimulator.Step();
+            SetDeltaTime(3f);
+            yield return WaitUntil(() => server.AccountRequests > 0);
+            Assert.That(server.Polls, Is.EqualTo(2));
+            Assert.That(server.AccountRequests, Is.EqualTo(1));
+            AssertLoginChoices(login, false);
+
+            server.Reject();
+            yield return WaitUntil(() => PrivateMember.GetField<bool>(login, "_isReady"));
+            AssertLoginChoices(login, true);
+            Assert.That(PrivateMember.GetField<GameObject>(login, "_qrCodeErrorIcon").activeSelf, Is.True);
+
+            InputSimulator.SetButton(ButtonZone.A4, false);
+            for (var i = 0; i < 5; i++)
+            {
+                InputSimulator.Step(0.1f);
+                yield return null;
+            }
+            AssertLoginChoices(login, true);
+            Assert.That(server.AccountRequests, Is.EqualTo(1), "The earlier press must not submit the password.");
+            Assert.That(server.Polls, Is.EqualTo(2));
+        }
+
         /// <summary>Checks that a rejected startup sign-in leaves the form editable and the saved setting intact.</summary>
         /// <returns>The test coroutine.</returns>
         [UnityTest]
         public IEnumerator Login_FailedAutoLoginDoesNotChangeTheEndpointOrRetry()
         {
             var login = CreateLogin();
-            PrivateMember.SetField(login, "_sceneTitle", CreateText("Title", login.transform));
-            PrivateMember.SetField(login, "_qrCodeLoading", CreateRect("LoadingQR", login.transform));
-            PrivateMember.SetField(login, "_qrCodeErrorIcon", CreateRect("ErrorQR", login.transform));
             var username = PrivateMember.GetField<TMP_InputField>(login, "_usernameInput");
             var password = PrivateMember.GetField<TMP_InputField>(login, "_passwordInput");
-            PrivateMember.SetField(login, "_usernameComponent", username.gameObject);
-            PrivateMember.SetField(login, "_passwordComponent", password.gameObject);
             var hint = PrivateMember.GetField<TextMeshProUGUI>(login, "_hintText");
 
             // The placeholder is rejected locally. An unsupported machine cannot send a QR request either.
@@ -328,6 +448,7 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.MiscScenes
 
             Activate(login);
             yield return WaitUntil(() => !string.IsNullOrEmpty(hint.text) && !username.readOnly);
+            AssertLoginChoices(login, true);
             Assert.That(hint.text, Is.Not.Empty);
             Assert.That(hint.color, Is.EqualTo(Color.red));
             Assert.That(username.text, Is.EqualTo(endpoint.Username));
@@ -513,7 +634,7 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.MiscScenes
         {
             using var directory = new TemporaryDirectory();
             var local = CreateSender();
-            local.Init(new FakeSongDetail("majtest-interaction-local"), new MaiScore(), ChartLevel.Basic);
+            local.Init(new FakeSongDetail("majtest-interaction-local"), new MaiScore(), ChartLevel.Basic, null);
             var localPost = local.SendScoreAsync();
             Assert.That(localPost.IsCompleted, Is.True);
             Assert.That(localPost.IsFaulted, Is.False);
@@ -521,7 +642,7 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.MiscScenes
             Assert.That(PrivateMember.GetField<bool>(local, "_isInited"), Is.False);
 
             var guest = CreateSender();
-            guest.Init(OnlineSong(directory, NetAuthMethodOption.None), new MaiScore(), ChartLevel.Basic);
+            guest.Init(OnlineSong(directory, NetAuthMethodOption.None), new MaiScore(), ChartLevel.Basic, null);
             var guestPost = guest.SendScoreAsync();
             Assert.That(guestPost.IsCompleted, Is.True);
             Assert.That(guestPost.IsFaulted, Is.False);
@@ -537,11 +658,13 @@ namespace MajdataPlay.Tests.Game.Scenes.PlayMode.MiscScenes
             var sender = CreateSender();
             var song = OnlineSong(directory, NetAuthMethodOption.Plain);
             var score = new MaiScore();
-            sender.Init(song, score, ChartLevel.Expert);
+            var playback = new Sdk.PlaybackRecord { Frames = new[] { new Sdk.PlaybackFrame { Time = 0.1f } } };
+            sender.Init(song, score, ChartLevel.Expert, playback);
             Assert.That(PrivateMember.GetField<bool>(sender, "_isInited"), Is.True);
             Assert.That(PrivateMember.GetField<bool>(sender, "_isLocalOrGuest"), Is.False);
             Assert.That(PrivateMember.GetField<OnlineSongDetail>(sender, "_onlineDetail"), Is.SameAs(song));
             Assert.That(PrivateMember.GetField<MaiScore>(sender, "_score"), Is.SameAs(score));
+            Assert.That(PrivateMember.GetField<Sdk.PlaybackRecord?>(sender, "_playbackRecord"), Is.SameAs(playback));
 
             PrivateMember.SetField(sender, "_isScorePosted", true);
             var post = sender.SendScoreAsync();

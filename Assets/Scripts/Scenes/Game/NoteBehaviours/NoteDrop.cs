@@ -206,6 +206,18 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
 
         protected const float TouchFanStartDistance = 0.30f;
         protected const float TouchFadeInRatio = TouchFanStartDistance / 0.4f;
+        /// <summary>Converts offsets for the note window and sensor clicks in the same order used for playback.</summary>
+        /// <param name="user">The player's judgment settings, or null for defaults.</param>
+        /// <param name="system">The display offset source, or null for no display shift.</param>
+        /// <returns>The effective judgment and touch panel offsets in seconds.</returns>
+        internal static (float Judge, float TouchPanel) GetJudgementOffsets(UserSetting? user, SystemSetting? system)
+        {
+            var unit = (user?.Judge.OffsetUnit ?? OffsetUnitOption.Second) == OffsetUnitOption.Second ? 1f : FRAME_LENGTH_SEC;
+            var judge = ((user?.Judge.JudgeOffset ?? 0) + (system?.Debug.DisplayOffset ?? 0)) * unit;
+            var touchPanel = (user?.Judge.TouchPanelOffset ?? 0) * unit;
+            return (judge, touchPanel);
+        }
+
         protected override void Awake()
         {
             base.Awake();
@@ -219,8 +231,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             AudioEffMana = Majdata<NoteAudioManager>.Instance!;
 
             USERSETTING_SLIDE_SKIPPING = gameInfo?.ChartSettings.SlideSkipping ?? UserSettings.Game.SlideSkipping;
-            USERSETTING_JUDGE_OFFSET_SEC = ((MajEnv.UserSettings?.Judge.JudgeOffset ?? 0) + (MajEnv.SystemSettings?.Debug.DisplayOffset ?? 0)) * ((MajEnv.UserSettings?.Judge.OffsetUnit ?? OffsetUnitOption.Second) == OffsetUnitOption.Second ? 1 : FRAME_LENGTH_SEC);
-            USERSETTING_TOUCHPANEL_OFFSET_SEC = (MajEnv.UserSettings?.Judge.TouchPanelOffset ?? 0) * ((MajEnv.UserSettings?.Judge.OffsetUnit ?? OffsetUnitOption.Second) == OffsetUnitOption.Second ? 1 : FRAME_LENGTH_SEC);
+            (USERSETTING_JUDGE_OFFSET_SEC, USERSETTING_TOUCHPANEL_OFFSET_SEC) = GetJudgementOffsets(UserSettings, MajEnv.SystemSettings);
             USERSETTING_TAP_SCALE = MajEnv.UserSettings?.Display.TapScale ?? 1;
             USERSETTING_HOLD_SCALE = MajEnv.UserSettings?.Display.HoldScale ?? 1;
             USERSETTING_TOUCH_SCALE = MajEnv.UserSettings?.Display.TouchScale ?? 1;
@@ -236,7 +247,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Behaviours
             _holdShineMaterial = _noteController.HoldShineMaterial;
             AutoplayMode = ModInfo.AutoPlay;
             AutoplayGrade = _noteController.AutoplayGrade;
-#if UNITY_ANDROID || UNITY_IOS
+#if UNITY_ANDROID || UNITY_IOS || UNITY_OPENHARMONY
             IsUseButtonRingForTouch = false;
 #else
             IsUseButtonRingForTouch = ModInfo.ButtonRingForTouch;

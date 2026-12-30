@@ -18,6 +18,8 @@ namespace MajdataPlay.Settings
                 return SettingPlatform.Android;
 #elif UNITY_IOS
                 return SettingPlatform.IOS;
+#elif UNITY_OPENHARMONY
+                return SettingPlatform.OpenHarmony;
 #elif UNITY_STANDALONE_WIN
                 return SettingPlatform.Windows;
 #elif UNITY_STANDALONE_LINUX

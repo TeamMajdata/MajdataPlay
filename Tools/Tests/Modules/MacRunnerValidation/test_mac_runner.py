@@ -4,8 +4,10 @@ import base64
 from contextlib import redirect_stdout
 import importlib.util
 import io
+import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import unittest
@@ -29,6 +31,15 @@ ENVIRONMENT = {
     "UNITY_PASSWORD": "private-password",
 }
 ULF = '<root><License id="Terms"/></root>'
+
+
+def workflow_job(name):
+    """Read one job without including any adjacent runner's steps."""
+    workflow = (ROOT / ".github/workflows/main.yml").read_text(encoding="utf-8")
+    match = re.search(rf"^  {re.escape(name)}:[ \t]*\n(.*?)(?=^  [\w-]+:|\Z)", workflow, re.M | re.S)
+    if not match:
+        raise AssertionError(f"Missing main workflow job {name}")
+    return match[1]
 
 
 class LicensingTests(unittest.TestCase):
@@ -104,7 +115,6 @@ class LicensingTests(unittest.TestCase):
 
 class IosCacheTests(unittest.TestCase):
     def test_archive_cache_is_migrated_and_patch_is_idempotent(self):
-        import json
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             project = root / "MajdataPlay/Unity-iPhone.xcodeproj/project.pbxproj"
@@ -135,7 +145,6 @@ class IosCacheTests(unittest.TestCase):
             self.assertFalse(original_cache.exists())
 
     def test_append_export_removes_duplicate_phase_references_per_target(self):
-        import json
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary) / "MajdataPlay/Unity-iPhone.xcodeproj/project.pbxproj"
             project.parent.mkdir(parents=True)
@@ -171,14 +180,74 @@ class IosCacheTests(unittest.TestCase):
             self.assertEqual(project.read_text(), original)
 
 
+class OpenHarmonyWorkflowTests(unittest.TestCase):
+    """Check the runner boundary and the handoff to the shared Nightly release."""
+
+    def test_pull_requests_only_run_checks_on_ubuntu(self):
+        job = workflow_job("build-openharmony")
+        header, steps = job.split("steps:", 1)
+        header = " ".join(header.split())
+        self.assertIn("github.repository == 'TeamMajdata/MajdataPlay'", header)
+        self.assertIn("startsWith(github.ref, 'refs/heads/')", header)
+        self.assertIn("github.event_name == 'push'", header)
+        self.assertIn("github.event_name == 'workflow_dispatch'", header)
+        runners = re.search(r"runs-on: .*?fromJSON\(github\.event_name == 'pull_request' && "
+                            r"'([^']+)' \|\| '([^']+)'\)", header)
+        self.assertIsNotNone(runners)
+        self.assertEqual(json.loads(runners[1]), ["ubuntu-latest"])
+        self.assertCountEqual(json.loads(runners[2]), ["self-hosted", "macOS", "ARM64", "majplay-ohos"])
+        self.assertIn("contents: read", header)
+        self.assertIn("working-directory: projects/OpenHarmony", header)
+        self.assertNotIn("secrets.", job)
+        for check in ("test_openharmony.py", "test_entry_resources.py", "test_openharmony*.py",
+                      "test_mac_runner.py OpenHarmonyWorkflowTests"):
+            self.assertIn(check, steps)
+        blocks = re.split(r"(?m)^      - ", steps)
+        for step in blocks:
+            if "actions/checkout@" in step:
+                self.assertIn("persist-credentials: false", step)
+        for action in ("submodules: recursive", "fetch_ffmpeg_lfs.sh", "build_openharmony_runner.sh",
+                       "--package", "actions/upload-artifact@"):
+            with self.subTest(action=action):
+                step, = [block for block in blocks if action in block]
+                self.assertIn("github.event_name != 'pull_request'", step)
+
+    def test_only_the_packaged_zip_is_uploaded(self):
+        job = workflow_job("build-openharmony")
+        upload = job.split("actions/upload-artifact@", 1)[1]
+        self.assertIn("name: out-OpenHarmony", upload)
+        self.assertIn("path: ${{ runner.temp }}/${{ steps.package.outputs.name }}", upload)
+        self.assertIn("compression-level: 0", upload)
+        self.assertIn("if-no-files-found: error", upload)
+        self.assertNotIn("archive: false", upload)
+        self.assertNotIn("gh release", job)
+
+    def test_nightly_requires_verified_openharmony_before_tagging(self):
+        self.assertFalse((ROOT / ".github/workflows/openharmony.yml").exists())
+        job = workflow_job("publish-nightly")
+        header, steps = job.split("steps:", 1)
+        needs = re.search(r"needs:\s*\[([^\]]+)\]", header)
+        self.assertIsNotNone(needs)
+        self.assertCountEqual(re.findall(r"[\w-]+", needs[1]),
+                              ["build", "build-android", "build-apple", "build-openharmony"])
+        self.assertIn("github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/')", header)
+        self.assertNotIn("always()", header)
+        self.assertIn("digest-mismatch: error", steps)
+        verify = steps.index("--release-notes collected/out-OpenHarmony")
+        self.assertLess(steps.index("actions/download-artifact@"), verify)
+        self.assertLess(verify, steps.index("git tag -f nightly"))
+        self.assertLess(steps.index("git ls-remote"), steps.index("git tag -f nightly"))
+        self.assertLess(verify, steps.index("gh release delete nightly"))
+        self.assertLess(steps.index('cat "$RUNNER_TEMP/openharmony.md"'), steps.index("gh release create nightly"))
+        self.assertIn("gh release upload nightly collected/**/*", steps)
+        self.assertNotIn("openharmony-nightly", job)
+
+
 class WorkspaceTests(unittest.TestCase):
     def test_build_jobs_fetch_ffmpeg_lfs_through_the_shared_script(self):
-        workflow = (ROOT / ".github/workflows/main.yml").read_text(encoding="utf-8")
-        jobs = [workflow.split("  build:\n", 1)[1].split("  build-android:", 1)[0],
-                workflow.split("  build-android:", 1)[1].split("  build-apple:", 1)[0],
-                workflow.split("  build-apple:", 1)[1].split("  publish-nightly:", 1)[0]]
-        for job in jobs:
-            self.assertIn("run: bash Tools/CI/fetch_ffmpeg_lfs.sh", job)
+        for name in ("build", "build-android", "build-apple", "build-openharmony"):
+            with self.subTest(job=name):
+                self.assertIn("run: bash Tools/CI/fetch_ffmpeg_lfs.sh", workflow_job(name))
         script = (ROOT / "Tools/CI/fetch_ffmpeg_lfs.sh").read_text(encoding="utf-8")
         self.assertIn("for prefix in /opt/homebrew /usr/local; do", script)
         self.assertIn("brew install git-lfs", script)
@@ -186,9 +255,8 @@ class WorkspaceTests(unittest.TestCase):
         self.assertIn("Git LFS pointers remain", script)
 
     def test_mobile_and_macos_builds_use_different_runner_labels(self):
-        workflow = (ROOT / ".github/workflows/main.yml").read_text(encoding="utf-8")
-        android_job = workflow.split("  build-android:", 1)[1].split("  build-apple:", 1)[0]
-        apple_job = workflow.split("  build-apple:", 1)[1].split("  publish-nightly:", 1)[0]
+        android_job = workflow_job("build-android")
+        apple_job = workflow_job("build-apple")
         self.assertIn("runs-on: [self-hosted, macOS, ARM64, majplay-android]", android_job)
         self.assertIn('runs-on: [self-hosted, macOS, ARM64, "${{ matrix.runnerLabel }}"]', apple_job)
         self.assertRegex(apple_job, r'"platform"\s*:\s*"StandaloneOSX",\s*"runnerLabel"\s*:\s*"majplay-apple"')
@@ -196,9 +264,8 @@ class WorkspaceTests(unittest.TestCase):
         self.assertNotIn("max-parallel: 1", apple_job)
 
     def test_self_hosted_jobs_use_only_local_caches_and_skip_aab_artifacts(self):
-        workflow = (ROOT / ".github/workflows/main.yml").read_text(encoding="utf-8")
-        android_job = workflow.split("  build-android:", 1)[1].split("  build-apple:", 1)[0]
-        apple_job = workflow.split("  build-apple:", 1)[1].split("  publish-nightly:", 1)[0]
+        android_job = workflow_job("build-android")
+        apple_job = workflow_job("build-apple")
         self.assertIn("cache-disabled: true", android_job)
         self.assertNotIn("cache: 'gradle'", android_job)
         self.assertIn('flags: "--build-cache"', android_job)
@@ -209,8 +276,7 @@ class WorkspaceTests(unittest.TestCase):
         self.assertIn("uses: r0adkll/upload-google-play@v1", android_job)
 
     def test_android_fastlane_runs_with_the_shared_frozen_lockfile(self):
-        workflow = (ROOT / ".github/workflows/main.yml").read_text(encoding="utf-8")
-        android = workflow.split("  build-android:", 1)[1].split("  build-apple:", 1)[0]
+        android = workflow_job("build-android")
         self.assertIn("BUNDLE_GEMFILE: ${{ github.workspace }}/projects/Android/Tools/CI/Gemfile", android)
         self.assertIn("BUNDLE_FROZEN: 'true'", android)
         self.assertIn("bundle exec fastlane build_foss", android)
@@ -263,8 +329,7 @@ class WorkspaceTests(unittest.TestCase):
             self.assertIn(f"sdk.dir={sdk}\n", (project / "local.properties").read_text())
 
     def test_ios_export_preserves_the_native_incremental_project(self):
-        workflow = (ROOT / ".github/workflows/main.yml").read_text(encoding="utf-8")
-        apple_job = workflow.split("  build-apple:", 1)[1].split("  publish-nightly:", 1)[0]
+        apple_job = workflow_job("build-apple")
         self.assertIn('run: python3 Tools/CI/prepare_ios_export.py "$CONFIGURATION/iOS/MajdataPlay"', apple_job)
         self.assertIn("steps.ios-export.outputs.custom_parameters", apple_job)
         self.assertIn("clean: false,", apple_job)
@@ -272,9 +337,7 @@ class WorkspaceTests(unittest.TestCase):
 
     @unittest.skipIf(os.name == "nt", "Run Bash checkout migration tests on the macOS runner.")
     def test_checkout_removes_a_submodule_deleted_by_the_new_revision(self):
-        workflow = (ROOT / ".github/workflows/main.yml").read_text(encoding="utf-8")
-        jobs = [workflow.split("  build-android:", 1)[1].split("  build-apple:", 1)[0],
-                workflow.split("  build-apple:", 1)[1].split("  publish-nightly:", 1)[0]]
+        jobs = [workflow_job("build-android"), workflow_job("build-apple")]
         marker = "      - name: Clean previous job files while retaining incremental build data\n"
         for job in jobs:
             block = job.split(marker, 1)[1]

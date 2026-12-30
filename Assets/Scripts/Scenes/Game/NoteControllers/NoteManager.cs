@@ -86,7 +86,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
         /// <summary>A single simulated click with no device timestamp.</summary>
         private static readonly IReadOnlyList<long> s_simulatedClick = new long[1];
 
-#if !(UNITY_ANDROID || UNITY_IOS)
+#if !(UNITY_ANDROID || UNITY_IOS || UNITY_OPENHARMONY)
         static bool _isUseButtonRingForTouch = false;
 #endif
 
@@ -119,7 +119,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
             _touchHoldUpdater = Majdata<TouchHoldUpdater>.Instance!;
             _eachLineUpdater = Majdata<EachLineUpdater>.Instance!;
             _slideOKUpdater = Majdata<SlideOKUpdater>.Instance!;
-#if !(UNITY_ANDROID || UNITY_IOS)
+#if !(UNITY_ANDROID || UNITY_IOS || UNITY_OPENHARMONY)
             _isUseButtonRingForTouch = Majdata<INoteController>.Instance?.ModInfo.ButtonRingForTouch ?? false;
 #endif
         }
@@ -366,7 +366,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
             InputManager.SensorStatusInPreviousFrame.CopyTo(_sensorStatusInPreviousFrame);
             InputManager.SensorStatusInThisFrame.CopyTo(_sensorStatusInThisFrame);
 
-#if !(UNITY_ANDROID || UNITY_IOS)
+#if !(UNITY_ANDROID || UNITY_IOS || UNITY_OPENHARMONY)
             if (_isUseButtonRingForTouch)
             {
                 for (var i = 0; i < InputClickFrame.ButtonCount; i++)
@@ -389,7 +389,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
             for (var i = 0; i < InputClickFrame.SensorCount; i++)
             {
                 var sensorState = _sensorStatusInNextFrame[i];
-#if !(UNITY_ANDROID || UNITY_IOS)
+#if !(UNITY_ANDROID || UNITY_IOS || UNITY_OPENHARMONY)
                 if (_isUseButtonRingForTouch && i < InputClickFrame.ButtonCount)
                 {
                     sensorState |= _btnStatusInThisFrame[i];
@@ -439,7 +439,7 @@ namespace MajdataPlay.Scenes.Game.Notes.Controllers
         /// <returns>Whether this sensor can fall back to that button's click cursor.</returns>
         private bool CanUseButtonClicksForSensor(int index)
         {
-#if UNITY_ANDROID || UNITY_IOS
+#if UNITY_ANDROID || UNITY_IOS || UNITY_OPENHARMONY
             return false;
 #else
             return !USERSETTING_IS_AUTOPLAY && _isUseButtonRingForTouch && index < InputClickFrame.ButtonCount &&
