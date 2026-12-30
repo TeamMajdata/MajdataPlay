@@ -317,11 +317,28 @@ namespace MajdataPlay.Tests.Game.Misc.Base
             Assert.That(JObject.Parse(_root.FindFile("system-settings.json")!.ReadAllText())["Debug"]!["MaxQueuedFrames"]!.Value<int>(), Is.EqualTo(2));
         }
 
-        /// <summary>Checks that a legacy value that cannot be upgraded backs up settings.json and keeps system-settings.json.</summary>
+        /// <summary>Checks that discarded URP quality values preserve both settings files without triggering recovery.</summary>
+        [Test]
+        public void InitSettings_IgnoresInvalidObsoleteRenderQuality()
+        {
+            const string legacy = "{\"Game\":{\"TapSpeed\":8.5},\"Display\":{\"RenderQuality\":\"Bogus\"},\"Debug\":{\"MaxQueuedFrames\":3}}";
+            _root.CreateFile("settings.json").WriteAllText(legacy);
+            _root.CreateFile("system-settings.json").WriteAllText("{\"Debug\":{\"MaxQueuedFrames\":4}}");
+
+            Step("InitSettings");
+
+            Assert.That(MajEnv.UserSettings.Game.TapSpeed, Is.EqualTo(8.5f));
+            Assert.That(MajEnv.SystemSettings.Rendering.RenderQuality, Is.EqualTo(RenderingQualityOption.Beautiful));
+            Assert.That(MajEnv.SystemSettings.Debug.MaxQueuedFrames, Is.EqualTo(4));
+            Assert.That(_root.FindFile("settings.json.bak"), Is.Null);
+            Assert.That(_root.FindFile("system-settings.json.bak"), Is.Null);
+        }
+
+        /// <summary>Checks that an unreadable value moved from Display to Judge backs up only the user settings.</summary>
         [Test]
         public void InitSettings_UnreadableLegacyValueKeepsSystemSettings()
         {
-            const string legacy = "{\"Game\":{\"TapSpeed\":8.5},\"Display\":{\"RenderQuality\":\"Bogus\"},\"Debug\":{\"MaxQueuedFrames\":3}}";
+            const string legacy = "{\"Game\":{\"TapSpeed\":8.5},\"Display\":{\"InnerJudgeDistance\":\"not-a-number\"},\"Debug\":{\"MaxQueuedFrames\":3}}";
             _root.CreateFile("settings.json").WriteAllText(legacy);
             _root.CreateFile("system-settings.json").WriteAllText("{\"Debug\":{\"MaxQueuedFrames\":4}}");
 
