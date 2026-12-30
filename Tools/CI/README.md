@@ -30,13 +30,14 @@ absolute paths in its existing IL2CPP cache. The macOS checkout is moved once to
 
 ## OpenHarmony CI
 
-[`openharmony.yml`](../../.github/workflows/openharmony.yml) runs the curl,
-chart import and HAP checks on GitHub-hosted Linux for pushes and pull requests
-targeting `platform/OpenHarmony`. Only a push or manual run on this branch in
-`TeamMajdata/MajdataPlay` can reach the Mac. The Actions UI only offers manual
-dispatch once the workflow also exists on the default branch. Keep the branch
-protected and restrict runner access to trusted workflows. A runner label
-selects a machine and grants no isolation.
+The `build-openharmony` job in [Build Project](../../.github/workflows/main.yml)
+runs the curl, chart import, runner and ZIP checks. Pull requests to `main`
+run just those checks on GitHub-hosted Ubuntu. Pushes to `dev`, `fastlane-ios`,
+`test_workflow` and `github-ci` and manual branch runs in
+`TeamMajdata/MajdataPlay` run the checks and build the HAP on the Mac.
+Version tags skip OpenHarmony. Keep the build branches protected and restrict
+runner access to trusted workflows. A label selects a machine and grants no
+isolation.
 
 Register the ARM64 runner as `majplay-ohos` with the same custom label and the
 default `_work` directory. Run it under `majplay-ci` with its own launchd service.
@@ -55,7 +56,7 @@ The Mac mini overrides both paths. Its editor and OpenHarmony module live in
 `Tuanjie.app/Contents/MacOS/Tuanjie` inside that directory. DevEco Studio lives
 at `/Volumes/iSCSI-Storage/workspace/DevEco-Studio.app`. If the editor reports
 `No valid Unity Editor license found`, activate Tuanjie for the runner account
-and rerun the failed job. This workflow never uses the Unity 6 license secrets.
+and rerun the failed job. The OpenHarmony job never uses the Unity 6 license secrets.
 
 The checkout lives at `projects/OpenHarmony` in the job workspace. After a
 recursive checkout and `bash Tools/CI/fetch_ffmpeg_lfs.sh`, run
@@ -77,17 +78,19 @@ For example, `MajdataPlay-OpenHarmony-2.1.5-20261224-72f365c-nightly.arm64-v8a.z
 contains one identically named `.hap` at the archive root. Extract it before
 installation. Compression leaves the signed HAP unchanged.
 
-Actions retains the ZIP for seven days. Manual builds stop there. A successful
-push to the branch tip also updates [OpenHarmony Nightly](https://github.com/TeamMajdata/MajdataPlay/releases/tag/openharmony-nightly).
-The release notes include the ZIP checksum, exact source revision and licensing
-information. Link to the release page because the filename changes with each build.
+Actions retains the `out-OpenHarmony` artifact for seven days. It stores the
+release ZIP without recompressing it. Manual builds stop there. The Mac job
+has read-only repository access and never publishes a release.
 
-Only the Ubuntu publisher has `contents: write`. It downloads the artifact by
-ID, checks the single HAP inside it, and serializes publication. The publisher
-verifies the new ZIP before retiring earlier packages and advances only the
-dedicated `openharmony-nightly` tag by fast-forward. Reruns of earlier commits skip
-publication. This job never updates the main `nightly`, the latest stable
-release, or any store.
+On a branch push, the shared Ubuntu `publish-nightly` job waits for the
+Windows/Linux, Android, Apple and OpenHarmony jobs to succeed. It downloads
+the artifacts and checks the OpenHarmony ZIP in `collected/out-OpenHarmony`
+against the project version, commit, entry module and ARM64 libraries. A
+failed check or an outdated branch head stops publication before the tag
+moves. The [Nightly release](https://github.com/TeamMajdata/MajdataPlay/releases/tag/nightly)
+contains the single ZIP alongside the other platforms. Its notes include
+the development signature warning, ZIP checksum, source revision and license
+links. The manual Nightly draft workflow also copies this ZIP.
 
 ## Git LFS
 

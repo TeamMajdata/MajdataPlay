@@ -3,7 +3,7 @@ run-name: MajdataPlay build
 
 # RhythmHub launcher (sparkbarry/RhythmHub): dev publishes the Windows and macOS players to its nightly
 # channel (only the latest nightly is kept); a v* tag builds only Windows and macOS and publishes them
-# to its stable channel, without touching Android, iOS or the GitHub nightly release.
+# to its stable channel, without touching Android, iOS, OpenHarmony or the GitHub nightly release.
 on:
   push:
     branches: [ "dev", "fastlane-ios", "test_workflow", "github-ci" ]
@@ -805,13 +805,98 @@ jobs:
         env: *testflight-credentials
         run: bundle exec fastlane ios distribute
 
+  build-openharmony:
+    name: Build (OpenHarmony)
+    if: >-
+      github.repository == 'TeamMajdata/MajdataPlay' &&
+      (github.event_name == 'pull_request' ||
+        (startsWith(github.ref, 'refs/heads/') &&
+         (github.event_name == 'push' || github.event_name == 'workflow_dispatch')))
+    # Pull requests run only the lightweight checks on GitHub-hosted Linux.
+    runs-on: ${{
+      fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' ||
+        '["self-hosted", "macOS", "ARM64", "majplay-ohos"]') }}
+    permissions:
+      contents: read
+    timeout-minutes: 120
+    concurrency:
+      group: ${{ github.event_name == 'pull_request' && format('ohos-checks-{0}', github.ref) || 'majplay-ohos' }}
+      cancel-in-progress: false
+    defaults:
+      run:
+        shell: bash
+        working-directory: projects/OpenHarmony
+    steps:
+      - name: Check out OpenHarmony test inputs
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@v7.0.1
+        with:
+          path: projects/OpenHarmony
+          persist-credentials: false
+          sparse-checkout: |
+            .github/workflows
+            Tools/CI
+            Tools/Tuanjie
+            Tools/Tests/Modules/MacRunnerValidation
+            Tools/Tests/Modules/CurlAbiValidation
+            Tools/Tests/Modules/OpenHarmonyImportValidation
+            Assets/Plugins/MajdataPlay/Net/Curl/Plugins/OpenHarmony
+            Assets/Plugins/OpenHarmony
+            Assets/Plugins/Android/MajdataShortcuts.androidlib
+            Assets/Scripts/Misc/Import/OpenHarmony
+            Assets/Scripts/Global/Managers
+
+      - name: Check out the OpenHarmony build
+        if: github.event_name != 'pull_request'
+        uses: actions/checkout@v7.0.1
+        with:
+          path: projects/OpenHarmony
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Test OpenHarmony imports, build scripts and packaging
+        run: |
+          set -euo pipefail
+          python3 -B Tools/Tests/Modules/CurlAbiValidation/test_openharmony.py
+          python3 -B Tools/Tests/Modules/OpenHarmonyImportValidation/test_entry_resources.py
+          python3 -B -m unittest discover -s Tools/Tests/Modules/MacRunnerValidation -p 'test_openharmony*.py'
+          python3 -B Tools/Tests/Modules/MacRunnerValidation/test_mac_runner.py OpenHarmonyWorkflowTests
+
+      - name: Fetch FFmpeg native libraries
+        if: github.event_name != 'pull_request'
+        run: bash Tools/CI/fetch_ffmpeg_lfs.sh
+
+      - name: Build and verify the ARM64 HAP
+        if: github.event_name != 'pull_request'
+        run: bash Tools/CI/build_openharmony_runner.sh
+
+      - name: Package the verified HAP
+        if: github.event_name != 'pull_request'
+        id: package
+        run: python3 -B Tools/CI/package_openharmony.py --package "$GITHUB_WORKSPACE/out/OpenHarmony/MajdataPlay.hap" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the OpenHarmony ZIP
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: out-OpenHarmony
+          path: ${{ runner.temp }}/${{ steps.package.outputs.name }}
+          # The shared download step unpacks this artifact, leaving the release ZIP intact.
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
   publish-nightly:
     name: Publish nightly release (replace only after all builds succeed)
     runs-on: ubuntu-latest
     # Manual (workflow_dispatch) runs only produce workflow artifacts and must not
     # move the nightly tag or replace the public nightly release.
     if: ${{ github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/') }}
-    needs: [build, build-android, build-apple]
+    needs: [build, build-android, build-apple, build-openharmony]
+    concurrency:
+      group: publish-nightly
+      cancel-in-progress: false
 
     steps:
       - name: Checkout for tagging
@@ -823,6 +908,12 @@ jobs:
         uses: actions/download-artifact@v8.0.2
         with:
           path: collected
+          digest-mismatch: error
+
+      - name: Verify the OpenHarmony ZIP and prepare its release notes
+        run: |
+          set -euo pipefail
+          python3 -B Tools/CI/package_openharmony.py --release-notes collected/out-OpenHarmony > "$RUNNER_TEMP/openharmony.md"
 
       - name: Show collected files
         run: |
@@ -831,7 +922,12 @@ jobs:
 
       - name: Move nightly tag to this commit
         run: |
-          set -e
+          set -euo pipefail
+          head=$(git ls-remote --exit-code --refs origin "$GITHUB_REF" | cut -f1)
+          if [[ "$head" != "$GITHUB_SHA" ]]; then
+            echo "::error::The branch advanced during this run. Refusing to publish a stale Nightly."
+            exit 1
+          fi
           git tag -f nightly "${GITHUB_SHA}"
           git push origin -f nightly
 
@@ -857,6 +953,7 @@ jobs:
             "${GITHUB_SHA}" \
             "${BUILD_AT}" \
             > "${NOTES_FILE}"
+          cat "$RUNNER_TEMP/openharmony.md" >> "${NOTES_FILE}"
           gh release create nightly \
             --title "Nightly" \
             --notes-file "${NOTES_FILE}" \
