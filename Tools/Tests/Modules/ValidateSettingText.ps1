@@ -1,10 +1,12 @@
 param(
-    [string]$UnityPath = 'C:/Program Files/Unity Editors/6000.3.17f1/Editor/Unity.exe'
+    [string]$UnityPath = 'C:/Program Files/Unity Editors/6000.3.17f1/Editor/Unity.exe',
+    [string]$WorkRoot
 )
 
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '../../..')).Path
-$project = Join-Path $root 'Temp/SettingTextValidation'
+if (!$WorkRoot) { $WorkRoot = Join-Path $root 'Temp' }
+$project = Join-Path ([IO.Path]::GetFullPath($WorkRoot)) 'SettingTextValidation'
 $assets = Join-Path $project 'Assets'
 $package = Get-ChildItem (Join-Path $root 'Library/PackageCache') -Directory -Filter 'com.unity.ugui@*' | Select-Object -First 1
 if (!$package) { throw 'Open the project in Unity once to populate the local uGUI package cache.' }
@@ -45,9 +47,14 @@ Copy-Item (Join-Path $root 'Assets/Fonts/General/AlimamaFangYuanTiVF-Thin-2.ttf'
 foreach ($source in @('SettingTextTint.cs', 'SettingFontWarmup.cs', 'MenuTitleDisplayer.cs')) {
     Copy-Item (Join-Path $root "Assets/Scripts/Scenes/Setting/$source") $assets
 }
+Copy-Item (Join-Path $root 'Assets/Scripts/Misc/Extensions/TMPTextExtensions.cs') $assets
 Copy-Item (Join-Path $PSScriptRoot 'SettingTextValidation.cs') $assets
 $log = Join-Path $project 'validation.log'
-$process = Start-Process -FilePath $UnityPath -WindowStyle Hidden -ArgumentList @(
+$startOptions = @{}
+if ([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT) {
+    $startOptions['WindowStyle'] = 'Hidden'
+}
+$process = Start-Process -FilePath $UnityPath @startOptions -ArgumentList @(
     '-batchmode', '-nographics', '-quit', '-projectPath', "`"$project`"",
     '-executeMethod', 'SettingTextValidation.Run', '-logFile', "`"$log`""
 ) -PassThru
