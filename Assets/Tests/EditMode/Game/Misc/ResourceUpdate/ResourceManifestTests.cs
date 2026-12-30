@@ -73,13 +73,16 @@ namespace MajdataPlay.Tests.Game.Misc.ResourceUpdate
         [TestCase("   ", null)]
         [TestCase("/rooted/a.txt", null)]
         [TestCase("C:/rooted/a.txt", null)]
+        [TestCase(@" d:\rooted\a.txt ", null)]
+        [TestCase("E:relative.txt", null)]
+        [TestCase(@"\\server\share\a.txt", null)]
         [TestCase("a/../b", null)]
         [TestCase("a//b", null)]
         [TestCase("./a", null)]
         [TestCase(null, null)]
         public void NormalizeRelativePath_ValidatesPaths(string? path, string? expected)
         {
-            Assert.That(PrivateMember.InvokeStatic<string?>(typeof(ResourceManifestLoader), "NormalizeRelativePath", new object?[] { path }), Is.EqualTo(expected));
+            Assert.That(ResourceManifestLoader.NormalizeRelativePath(path), Is.EqualTo(expected));
         }
 
         /// <summary>Checks the SHA-256 digest format check.</summary>

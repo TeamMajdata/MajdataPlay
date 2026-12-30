@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using MajdataPlay.Diagnostics;
 using Newtonsoft.Json;
@@ -188,10 +187,10 @@ namespace MajdataPlay.ResourceUpdate
             }
         }
 
-        /// <summary>Normalizes a manifest path to a portable relative path.</summary>
+        /// <summary>Normalizes a manifest path consistently on build hosts and players.</summary>
         /// <param name="path">The manifest path.</param>
         /// <returns>The trimmed path with forward slashes, or null when it is empty, rooted or contains empty, current or parent segments.</returns>
-        private static string? NormalizeRelativePath(string? path)
+        internal static string? NormalizeRelativePath(string? path)
         {
             if (path == null)
             {
@@ -199,7 +198,14 @@ namespace MajdataPlay.ResourceUpdate
             }
 
             var normalized = path.Trim().Replace('\\', '/');
-            if (normalized.Length == 0 || Path.IsPathRooted(normalized))
+            if (normalized.Length == 0 || normalized[0] == '/')
+            {
+                return null;
+            }
+
+            // A Windows drive prefix also makes a path non-portable on Unix hosts.
+            var startsWithLetter = normalized[0] is >= 'A' and <= 'Z' or >= 'a' and <= 'z';
+            if (startsWithLetter && normalized.Length >= 2 && normalized[1] == ':')
             {
                 return null;
             }
