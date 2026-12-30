@@ -1,0 +1,70 @@
+name: PR preflight
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-preflight-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  preflight:
+    name: Unity project files and managed tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Check out validation inputs
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.editorconfig
+            /Assets/**/*.asmdef
+            /Assets/**/*.asmref
+            /Assets/**/*.cs
+            /Assets/Resources/Langs/*.json
+            /Packages/*.json
+            /Tools/Tests/Modules/UnityProjectValidation/
+            /Tools/Tests/Modules/PlatformSyntaxValidation/
+            /Tools/Tests/Modules/SettingValidation/
+            /Tools/Tests/Modules/IOValidation/
+            /Tools/Tests/Modules/ImportValidation/
+            /Tools/Tests/Modules/ChartStorageValidation/
+
+      - name: Check Unity metadata, assemblies and package manifests
+        run: python3 -B Tools/Tests/Modules/UnityProjectValidation/test_project.py
+
+      - name: Set up .NET 9
+        id: dotnet
+        uses: actions/setup-dotnet@v6.1.0
+        with:
+          dotnet-version: 9.0.x
+          check-latest: false
+          skip-lts-prepass: true
+
+      # The runner may also have newer SDKs that would take precedence.
+      - name: Select the installed .NET 9 SDK
+        run: echo '{"sdk":{"version":"${{ steps.dotnet.outputs.dotnet-version }}"}}' > global.json
+
+      - name: Check C# syntax across Unity and OpenHarmony targets
+        run: dotnet run --project Tools/Tests/Modules/PlatformSyntaxValidation/PlatformSyntaxValidation.csproj
+
+      - name: Verify platform branch coverage
+        run: python3 -B Tools/Tests/Modules/PlatformSyntaxValidation/test_platforms.py
+
+      - name: Test settings and translations
+        run: dotnet run --project Tools/Tests/Modules/SettingValidation/SettingValidation.csproj
+
+      - name: Test I/O protocols
+        run: dotnet run --project Tools/Tests/Modules/IOValidation/IOValidation.csproj
+
+      - name: Test chart imports
+        run: dotnet run --project Tools/Tests/Modules/ImportValidation/ImportValidation.csproj
+
+      - name: Test chart storage and scanning
+        run: dotnet run --project Tools/Tests/Modules/ChartStorageValidation/ChartStorageValidation.csproj
