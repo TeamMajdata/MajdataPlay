@@ -43,7 +43,7 @@ def argument(flag):
 assert argument("-buildTarget") == "OpenHarmony"
 assert argument("-executeMethod") == "MajdataPlay.Editor.OpenHarmonyBuild.Build"
 assert Path(argument("-projectPath")).is_dir()
-assert Path(argument("-projectPath")).parent == Path.cwd().parent
+assert Path(argument("-projectPath")).parent.samefile(Path.cwd().parent)
 assert "-development" not in sys.argv and "-exportProject" not in sys.argv
 assert "OHOS_KEYSTORE" not in os.environ and "OHOS_KEY_PASSWORD" not in os.environ
 assert Path(os.environ["NPM_CONFIG_USERCONFIG"]).parent == Path(os.environ["RUNNER_TEMP"])
