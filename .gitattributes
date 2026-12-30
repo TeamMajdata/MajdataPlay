@@ -1,4 +1,6 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+# The bundled v2 manifest hashes the exact CRLF bytes of the original charts.
+Assets/StreamingAssets/MaiCharts/Original/**/maidata.txt text eol=crlf
 ffmpeg.exe filter=lfs diff=lfs merge=lfs -text
 Assets/Plugins/MajdataPlay/Platform/Android/MajdataPlay.Platform.Android.Runtime.xml filter=lfs diff=lfs merge=lfs -text
