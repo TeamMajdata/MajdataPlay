@@ -4,6 +4,7 @@ using System.Threading;
 using MajdataPlay.Runtime;
 using MajdataPlay.Syscall.Win32;
 using NUnit.Framework;
+using UnityEditor;
 
 #nullable enable
 namespace MajdataPlay.Tests.Plugins.Runtime
@@ -11,19 +12,22 @@ namespace MajdataPlay.Tests.Plugins.Runtime
     /// <summary>Covers the platform, architecture and thread queries in <see cref="PlatformInfo"/>.</summary>
     public class PlatformInfoTests
     {
-        /// <summary>Checks that exactly the Windows flag is set in the Windows Editor.</summary>
+        /// <summary>Checks the platform flags against the active build target, which can differ from the Editor host.</summary>
         [Test]
-        public void PlatformFlags_IdentifyWindowsEditor()
+        public void PlatformFlags_MatchActiveBuildTarget()
         {
-#if UNITY_STANDALONE_WIN
-            Assert.That(PlatformInfo.IsWindows, Is.True);
+            var target = EditorUserBuildSettings.activeBuildTarget;
+            var windows = target is BuildTarget.StandaloneWindows or BuildTarget.StandaloneWindows64;
+            Assert.That(PlatformInfo.IsWindows, Is.EqualTo(windows));
+            Assert.That(PlatformInfo.IsLinux, Is.EqualTo(target == BuildTarget.StandaloneLinux64));
+            Assert.That(PlatformInfo.IsMacOS, Is.EqualTo(target == BuildTarget.StandaloneOSX));
+            Assert.That(PlatformInfo.IsAndroid, Is.EqualTo(target == BuildTarget.Android));
+            Assert.That(PlatformInfo.IsIOS, Is.EqualTo(target == BuildTarget.iOS));
+#if UNITY_OPENHARMONY
+            Assert.That(PlatformInfo.IsOpenHarmony, Is.EqualTo(target == BuildTarget.OpenHarmony));
 #else
-            Assert.That(PlatformInfo.IsWindows, Is.False);
+            Assert.That(PlatformInfo.IsOpenHarmony, Is.False);
 #endif
-            Assert.That(PlatformInfo.IsLinux, Is.False);
-            Assert.That(PlatformInfo.IsMacOS, Is.False);
-            Assert.That(PlatformInfo.IsAndroid, Is.False);
-            Assert.That(PlatformInfo.IsIOS, Is.False);
         }
 
         /// <summary>Checks that the pointer width flags agree with the process and with each other.</summary>
