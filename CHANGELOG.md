@@ -2,6 +2,61 @@
 
 All notable changes to MajdataPlay, grouped by release tag and ordered from newest to oldest. Every entry links to the commit that introduced it.
 
+## 2.1.6 (2026-12-30)
+
+### New Features
+
+- Added an ARM64 OpenHarmony build to Nightly. The ZIP contains a HAP signed with a development certificate, which some devices may reject. ([1155660b3](https://github.com/TeamMajdata/MajdataPlay/commit/1155660b3d91ac6098836c4943ebd3dacdeb3a75))
+- OpenHarmony now uses OHAudio by default for music, previews, answer sounds and effects, with Unity audio as a fallback. ([c24dd2539](https://github.com/TeamMajdata/MajdataPlay/commit/c24dd2539fc98f7f1bf1066481a987e923610012))
+- OpenHarmony now plays title and chart videos through FFmpeg. ([431ea3182](https://github.com/TeamMajdata/MajdataPlay/commit/431ea31829c9ced2048ef20ca3de6f3ae5bfdeaa))
+- OpenHarmony can now import `.zip` and `.adx` archives opened from other apps and offers launcher shortcuts for importing archives and folders. ([23bc421de](https://github.com/TeamMajdata/MajdataPlay/commit/23bc421dea72153a8ffb749a97fc9d4ce86b0c12))
+- OpenHarmony can save recordings to the `MajdataPlay` gallery album. Recordings stay in `RecordOutputs` if the save is declined or fails. ([c7f995c2d](https://github.com/TeamMajdata/MajdataPlay/commit/c7f995c2da73c9efc39822c10e07fe9595be747c))
+- Added `Volume.LoudnessNormalization`, enabled by default, to even out music volume across charts. It targets -10 LUFS without boosting sample peaks past full scale. ([dfc4406ff](https://github.com/TeamMajdata/MajdataPlay/commit/dfc4406fff059058f6a560a257756edda0425ad2))
+- Eligible online scores now include a replay with button and touch events, judgment timing, chart settings and random note placements. ([43eba26b0](https://github.com/TeamMajdata/MajdataPlay/commit/43eba26b041e9e16c72dc469ad20a625cb648083))
+- Online scores now include the judgment style used during play and a breakdown of judgments by note type. ([ffdf50801](https://github.com/TeamMajdata/MajdataPlay/commit/ffdf50801e571617e53f25829c610211ee5df411))
+- The online client can now retrieve recent plays, detailed scores and available input recordings for individual plays. ([cdf503d2d](https://github.com/TeamMajdata/MajdataPlay/commit/cdf503d2dd78edc34bbb27b88822a802fa1ac6ed))
+- The result screen now shows elapsed time while saving a recording, then indicates whether the save succeeded or failed. ([631ab9583](https://github.com/TeamMajdata/MajdataPlay/commit/631ab95832b726eacf7140853b7774c392c46637))
+
+### Improvements
+
+- On first launch, mobile devices now scale the play area to 90% and position it below the upper display based on screen size. Existing layouts are preserved. ([52a1c5659](https://github.com/TeamMajdata/MajdataPlay/commit/52a1c5659ae49beabcbac2613fe0f3fe265967ec))
+- The result screen now cycles through active status messages, leaving the feedback controls accessible. ([9eeffac45](https://github.com/TeamMajdata/MajdataPlay/commit/9eeffac4580870db9ebe8aec0e1fb35a6fff0f97))
+- Online chart search now matches coauthors' usernames and nicknames. Older caches refresh once to pick up these names. ([2c58d8283](https://github.com/TeamMajdata/MajdataPlay/commit/2c58d8283b530621ef061a1edfcf91157456bde0))
+- Account sign-in and logout now run in sequence through `MajdataNet.Client`, which also handles profiles, favorites and personal bests. ([4cac1f6ad](https://github.com/TeamMajdata/MajdataPlay/commit/4cac1f6ad05e5acc74927018c695143d70de50fe))
+- QR sign-in now reuses cabinet registration when the code refreshes and stops polling when the login screen changes. ([7a55e7539](https://github.com/TeamMajdata/MajdataPlay/commit/7a55e75399c24a6ab6752e4a23bd8178c523d244))
+- Online requests now use separate foreground and background channels per server. Leaving a scene cancels its pending reads. ([f38ca0f76](https://github.com/TeamMajdata/MajdataPlay/commit/f38ca0f76567e306ac428dad15ab8a8ebaf55f34))
+- Chart downloads now verify the resume position and finish partial responses before making the file available in the cache. ([92d391082](https://github.com/TeamMajdata/MajdataPlay/commit/92d391082d9f1547e18bb68e9aec47891ca1837d))
+- If a server rejects an oversized score submission with HTTP 413, the game retries once without the replay. ([f64c41217](https://github.com/TeamMajdata/MajdataPlay/commit/f64c4121742701ce263eef859e33424bd24b29b8))
+- Windows now prefers the bundled BASS_AAC decoder for both local and streamed AAC tracks. ([0824a7913](https://github.com/TeamMajdata/MajdataPlay/commit/0824a79134e94481d01e8987b47cb356671d728d))
+- Image loading now opens files off the main thread and uses a Burst job to build mipmaps directly in texture memory. ([7984b4951](https://github.com/TeamMajdata/MajdataPlay/commit/7984b49513fbff668c7e4e8296af434654c8cbe1))
+- Android now shows distinct icons for the archive and folder import shortcuts. ([a938a6162](https://github.com/TeamMajdata/MajdataPlay/commit/a938a61621c11e19ad0a3c65c0e33973395a59e0))
+- OpenHarmony keeps the screen awake while the game is in the foreground and requests the configured frame rate on API 20 and later. ([0cd2fd55b](https://github.com/TeamMajdata/MajdataPlay/commit/0cd2fd55bd2cea855bd27eb6db71ad43a07a7379))
+- OpenHarmony now blocks back swipes from the sides of the screen to keep edge touches in the game. The bottom swipe still works. ([20a603036](https://github.com/TeamMajdata/MajdataPlay/commit/20a60303604992cc30ee18d88c5b5e219da8bd65))
+- Pull requests now check Unity project files, C# syntax across supported platforms, settings, I/O, chart imports and storage without launching Unity. ([8c807d1e7](https://github.com/TeamMajdata/MajdataPlay/commit/8c807d1e7324a3b2665d27b869fe3ebb4ba6f0e9))
+
+### Bug Fixes
+
+- Fixed Windows ignoring exclusive fullscreen and always-on-top settings when applying the startup display mode. ([f1d6b8a4b](https://github.com/TeamMajdata/MajdataPlay/commit/f1d6b8a4becc5a110fe86d247eed0fea9919730a))
+- Fixed per-chart volume offsets being ignored during gameplay and preview loops. A muted preview stays silent. ([dad403ee8](https://github.com/TeamMajdata/MajdataPlay/commit/dad403ee898085e6c704a6472da91f73c13ed7db))
+- Fixed BASS losing the playback volume when the output device changed sample rate or channel count. ([22b14d475](https://github.com/TeamMajdata/MajdataPlay/commit/22b14d4755f820e7f99238f924fb8a797786122a))
+- Fixed the right and center channels being swapped on 3.0 systems and incorrect speaker levels on uncommon channel layouts. ([56ab6d5b0](https://github.com/TeamMajdata/MajdataPlay/commit/56ab6d5b0aecf06aef77f40cfcd1aa444524be84))
+- Fixed silent WASAPI and ASIO recordings when the front speakers were muted but other speakers were still playing. ([45e948a06](https://github.com/TeamMajdata/MajdataPlay/commit/45e948a068d44ba3945db8848fd4ea2dc16b29f5))
+- Fixed the gameplay clock briefly moving backwards when the music started, which could invalidate a replay. ([0d946f41a](https://github.com/TeamMajdata/MajdataPlay/commit/0d946f41aab833fb9cc8fb76048a47eec06cfa59))
+- Fixed replays matching simultaneous inputs to the wrong notes by recording the note pool sizes and spawn timing used during play. ([4d4d4e34c](https://github.com/TeamMajdata/MajdataPlay/commit/4d4d4e34c9d2fd9e72404f59d9516e950d0d1bd3))
+- Fixed the end-of-track skip button covering the secondary score when pressed. ([6b5039f45](https://github.com/TeamMajdata/MajdataPlay/commit/6b5039f451da6041cbd43be6cb61851346a90d8f))
+- Fixed score notifications hiding a recording save failure until after confirmation became available. ([936476ab9](https://github.com/TeamMajdata/MajdataPlay/commit/936476ab91c8b0d42b57824df414c13970ea7046))
+- Fixed missing personal ranks when the signed-in player was outside the visible leaderboard rows. ([ce82ee942](https://github.com/TeamMajdata/MajdataPlay/commit/ce82ee94289050418a8fab9e54904c480786be2b))
+- Fixed player cookies and delayed recommendation reports carrying over to the next account when logout failed or was canceled. ([985aa91ab](https://github.com/TeamMajdata/MajdataPlay/commit/985aa91ab77851aa6a18cc9f344516479974c41a))
+- Fixed pending settings uploads being lost or applied to the wrong account during logout. ([4bc8a01d5](https://github.com/TeamMajdata/MajdataPlay/commit/4bc8a01d502dd526a298c1451c6e4f9b07addd86))
+- Fixed Guest and Login accepting repeated taps while a password sign-in was in progress. ([07fc82a54](https://github.com/TeamMajdata/MajdataPlay/commit/07fc82a5459aeacaa63e307c93519121cac2f615))
+- Fixed clicks made during QR sign-in triggering an unintended password login after the QR approval expired. ([c9c223803](https://github.com/TeamMajdata/MajdataPlay/commit/c9c223803176cb677d025d7fa2d88c2103e3cae9))
+- Fixed Android ignoring chart archives opened from other apps. Returning through Recents no longer repeats the import. ([b8ac89337](https://github.com/TeamMajdata/MajdataPlay/commit/b8ac893379590980f5a9a6e5e19b215e99fba7d6))
+- Fixed late touch judgments on OpenHarmony by using the time of contact for each press. ([8f479fc8d](https://github.com/TeamMajdata/MajdataPlay/commit/8f479fc8df5c2e163fa1190f4921efd65f7fc11b))
+- Fixed OpenHarmony audio sometimes staying silent after a call or an output stall. ([84ad45445](https://github.com/TeamMajdata/MajdataPlay/commit/84ad45445052b2b44a4cf7b1d3b1dca024249635))
+- Fixed music and answer sounds drifting out of sync after an audio interruption on OpenHarmony. ([e010abec2](https://github.com/TeamMajdata/MajdataPlay/commit/e010abec27981c4fc937c2d2a4c86772d34c7898))
+- Fixed bundled chart checksums failing during mobile resource extraction when Git changed the line endings. ([66b167e07](https://github.com/TeamMajdata/MajdataPlay/commit/66b167e076c83bf617dc8d9f56b5e45b2023b476))
+- Fixed a resource leak when the final progress notification failed after scanning local charts. ([2e46a68e8](https://github.com/TeamMajdata/MajdataPlay/commit/2e46a68e8d75bf55e0886132ce1f9116559a4686))
+
 ## 2.1.5 (2026-12-23)
 
 ### New Features
